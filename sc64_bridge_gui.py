@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Window for the SummerCart64 <-> PopTracker auto-tracking bridge.
+
+Pick the randomized ROM that is on the SD card, pick the SC64's serial port, press Start, and enable
+the "Lua" auto-tracker in PopTracker. See sc64_bridge_core.py for how it works.
+Close SC64Manager / sc64deployer while it runs: only one program can use the serial port.
+"""
+import json
+import os
+import queue
+import sys
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+import sc64_bridge_core as core
+
+APP_NAME = 'SC64 PopTracker Bridge'
+
+STATUS_ROWS = (
+    ('sc64', 'SummerCart64'),
+    ('rom', 'Randomizer ROM'),
+    ('game', 'Game'),
+    ('poptracker', 'PopTracker'),
+)
+STATUS_TEXT = {
+    'disconnected': ('not connected', '#888888'),
+    'connected': ('connected', '#3cb043'),
+    'error': ('error', '#d33c3c'),
+    'waiting': ('waiting', '#e0a020'),
+    'off': ('off', '#888888'),
+    'none': ('-', '#888888'),
+    'file select': ('file select', '#e0a020'),
+    'in game': ('in game, tracking', '#3cb043'),
+}
+
+
+def settings_path():
+    if os.name == 'nt':
+        base = os.environ.get('APPDATA', os.path.expanduser('~'))
+    else:
+        base = os.environ.get('XDG_CONFIG_HOME', os.path.expanduser('~/.config'))
+    return os.path.join(base, 'sc64-poptracker-bridge', 'settings.json')
+
+
+def load_settings():
+    try:
+        with open(settings_path()) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(data):
+    path = settings_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, path)
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        self.events = queue.Queue()
+        self.bridge = None
+        self.settings = load_settings()
+
+        root.title(APP_NAME)
+        root.minsize(560, 420)
+        root.protocol('WM_DELETE_WINDOW', self.on_close)
+
+        main = ttk.Frame(root, padding=10)
+        main.pack(fill='both', expand=True)
+        main.columnconfigure(1, weight=1)
+
+        ttk.Label(main, text='Seed ROM:').grid(row=0, column=0, sticky='w', pady=2)
+        self.rom_var = tk.StringVar(value=self.settings.get('rom', ''))
+        ttk.Entry(main, textvariable=self.rom_var).grid(row=0, column=1, sticky='ew', padx=5)
+        ttk.Button(main, text='Browse...', command=self.browse_rom).grid(row=0, column=2, sticky='ew')
+
+        ttk.Label(main, text='Serial port:').grid(row=1, column=0, sticky='w', pady=2)
+        port_row = ttk.Frame(main)
+        port_row.grid(row=1, column=1, sticky='ew', padx=5)
+        port_row.columnconfigure(0, weight=1)
+        self.port_var = tk.StringVar()
+        self.port_box = ttk.Combobox(port_row, textvariable=self.port_var)
+        self.port_box.grid(row=0, column=0, sticky='ew')
+        ttk.Button(port_row, text='Refresh', command=self.refresh_ports).grid(row=0, column=1, padx=(5, 0))
+        self.start_button = ttk.Button(main, text='Start', command=self.toggle)
+        self.start_button.grid(row=1, column=2, sticky='ew')
+
+        status = ttk.LabelFrame(main, text='Status', padding=(10, 5))
+        status.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(10, 5))
+        self.status_labels = {}
+        for i, (key, title) in enumerate(STATUS_ROWS):
+            dot = tk.Canvas(status, width=12, height=12, highlightthickness=0)
+            dot.grid(row=i, column=0, padx=(0, 6), pady=1)
+            dot.create_oval(1, 1, 11, 11, fill='#888888', outline='', tags='dot')
+            ttk.Label(status, text=title + ':').grid(row=i, column=1, sticky='w')
+            text = ttk.Label(status, text='-')
+            text.grid(row=i, column=2, sticky='w', padx=(6, 0))
+            self.status_labels[key] = (dot, text)
+        self.set_status('sc64', 'disconnected')
+        self.set_status('rom', 'none')
+        self.set_status('game', 'none')
+        self.set_status('poptracker', 'off')
+
+        log_head = ttk.Frame(main)
+        log_head.grid(row=3, column=0, columnspan=3, sticky='ew')
+        ttk.Label(log_head, text='Log').pack(side='left')
+        ttk.Button(log_head, text='Copy', command=self.copy_log).pack(side='right')
+        self.verbose_var = tk.BooleanVar(value=self.settings.get('verbose', False))
+        ttk.Checkbutton(log_head, text='Show save transfers', variable=self.verbose_var).pack(side='right', padx=10)
+
+        self.log_box = ScrolledText(main, height=12, state='disabled', wrap='word')
+        self.log_box.grid(row=4, column=0, columnspan=3, sticky='nsew')
+        main.rowconfigure(4, weight=1)
+
+        hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
+        ttk.Label(main, text=hint, foreground='#666666').grid(row=5, column=0, columnspan=3, sticky='w', pady=(5, 0))
+
+        self.refresh_ports()
+        if core.serial is None and os.name != 'posix':
+            self.append_log('pyserial is not installed; run: pip install pyserial')
+        self.root.after(100, self.drain_events)
+
+    # ------------------------------------------------------------ helpers
+
+    def browse_rom(self):
+        start = os.path.dirname(self.rom_var.get()) or os.path.expanduser('~')
+        path = filedialog.askopenfilename(
+            title='Randomized ROM (the one on the SD card)', initialdir=start,
+            filetypes=[('N64 ROM', '*.z64'), ('All files', '*')])
+        if path:
+            self.rom_var.set(path)
+
+    def refresh_ports(self):
+        ports = core.list_ports()
+        self.port_box['values'] = [p[0] for p in ports]
+        current = self.port_var.get()
+        saved = self.settings.get('port')
+        sc64 = next((p[0] for p in ports if p[2]), None)
+        if current in self.port_box['values']:
+            return
+        self.port_var.set(sc64 or (saved if saved in self.port_box['values'] else '') or (ports[0][0] if ports else ''))
+
+    def set_status(self, key, value):
+        text, color = STATUS_TEXT.get(value, (value, '#888888'))
+        dot, label = self.status_labels[key]
+        dot.itemconfigure('dot', fill=color)
+        label.configure(text=text)
+
+    def append_log(self, text):
+        self.log_box.configure(state='normal')
+        self.log_box.insert('end', f'[{time.strftime("%H:%M:%S")}] {text}\n')
+        lines = int(self.log_box.index('end-1c').split('.')[0])
+        if lines > 2000:
+            self.log_box.delete('1.0', f'{lines - 2000}.0')
+        self.log_box.see('end')
+        self.log_box.configure(state='disabled')
+
+    def copy_log(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.log_box.get('1.0', 'end-1c'))
+
+    # ------------------------------------------------------------ bridge control
+
+    def toggle(self):
+        if self.bridge and self.bridge.running():
+            self.bridge.stop()
+            return
+        rom, port = self.rom_var.get().strip(), self.port_var.get().strip()
+        if not rom or not os.path.isfile(rom):
+            messagebox.showerror(APP_NAME, 'Choose the randomized ROM file first (the same one as on the SD card).')
+            return
+        if not port:
+            messagebox.showerror(APP_NAME, 'No serial port selected. Is the SummerCart64 plugged in?')
+            return
+        self.settings.update(rom=rom, port=port, verbose=self.verbose_var.get())
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+        self.bridge = core.Bridge(
+            rom, port,
+            on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
+            on_status=lambda key, value: self.events.put(('status', key, value)))
+        self.bridge.start()
+        self.start_button.configure(text='Stop')
+
+    def drain_events(self):
+        try:
+            while True:
+                event = self.events.get_nowait()
+                if event[0] == 'log':
+                    _, text, verbose = event
+                    if self.verbose_var.get() or not verbose:
+                        self.append_log(text)
+                else:
+                    _, key, value = event
+                    self.set_status(key, value)
+        except queue.Empty:
+            pass
+        if self.bridge and not self.bridge.running() and self.start_button['text'] == 'Stop':
+            self.start_button.configure(text='Start')
+        self.root.after(100, self.drain_events)
+
+    def on_close(self):
+        if self.bridge:
+            self.bridge.stop()
+        self.settings['verbose'] = self.verbose_var.get()
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()
