@@ -30,6 +30,7 @@ STATUS_TEXT = {
     'error': ('error', '#d33c3c'),
     'waiting': ('waiting', '#e0a020'),
     'off': ('off', '#888888'),
+    'wrong file': ('connected, but the ROM file is for another seed', '#d33c3c'),
     'none': ('-', '#888888'),
     'file select': ('file select', '#e0a020'),
     'in game': ('in game, tracking', '#3cb043'),
@@ -181,6 +182,18 @@ class App:
             return
         self.port_var.set(sc64 or (saved if saved in self.port_box['values'] else '') or (ports[0][0] if ports else ''))
 
+    def rom_file_changed(self, value):
+        """The bridge checked the ROM file against the console: value is the right file, or 'mismatch'."""
+        if value == 'mismatch':
+            self.set_status('rom', 'wrong file')
+            return
+        self.rom_var.set(value)
+        self.settings['rom'] = value
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+
     def save_autostart(self):
         self.settings['autostart'] = self.autostart_var.get()
         try:
@@ -251,7 +264,10 @@ class App:
                         self.append_log(text)
                 else:
                     _, key, value = event
-                    self.set_status(key, value)
+                    if key == 'rom_file':
+                        self.rom_file_changed(value)
+                    else:
+                        self.set_status(key, value)
         except queue.Empty:
             pass
         if self.bridge and not self.bridge.running() and self.start_button['text'] == 'Stop':

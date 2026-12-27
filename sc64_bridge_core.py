@@ -132,6 +132,43 @@ def load_payload(rom_path):
     raise BridgeError('no randomizer payload in this ROM; is it a randomized ROM?')
 
 
+# Where the ROM keeps what its "OoTR" handshake reports (offsets into the payload, from
+# data/generated/symbols.json): PLAYER_ID and CFG_FILE_SELECT_HASH (the 5 file select icons).
+PAYLOAD_PLAYER_ID = 0x03480024 - PAYLOAD_ROM
+PAYLOAD_FILE_HASH = 0x03480834 - PAYLOAD_ROM
+MAX_ROMS_TO_SEARCH = 50
+
+
+def payload_identity(payload):
+    """(player id, file hash) of the seed a payload belongs to."""
+    return payload[PAYLOAD_PLAYER_ID], bytes(payload[PAYLOAD_FILE_HASH:PAYLOAD_FILE_HASH + 5])
+
+
+def hello_identity(hello):
+    """(player id, file hash) the ROM on the console reports in its handshake."""
+    return hello[10], bytes(hello[11:16])
+
+
+def find_matching_rom(folder, identity, skip=None):
+    """Looks for the ROM file of the seed the console runs, newest first. Returns (path, payload)."""
+    try:
+        names = [n for n in os.listdir(folder)
+                 if n.lower().endswith('.z64') and not n.lower().endswith('_uncompressed.z64')]
+    except OSError:
+        return None, None
+    paths = sorted((os.path.join(folder, n) for n in names), key=os.path.getmtime, reverse=True)
+    for path in paths[:MAX_ROMS_TO_SEARCH]:
+        if skip and os.path.abspath(path) == os.path.abspath(skip):
+            continue
+        try:
+            payload = load_payload(path)
+        except (BridgeError, OSError):
+            continue
+        if len(payload) > PAYLOAD_FILE_HASH + 5 and payload_identity(payload) == identity:
+            return path, payload
+    return None, None
+
+
 # ---------------------------------------------------------------- serial transport
 
 class PySerialTransport:
@@ -589,6 +626,24 @@ class Bridge:
             link.close()
             self.status('sc64', 'disconnected')
 
+    def _check_rom(self, memory, hello):
+        """Makes sure the ROM file matches the seed on the console, and finds the right one if not."""
+        want = hello_identity(hello)
+        if payload_identity(memory.payload) == want:
+            return
+        name = os.path.basename(self.rom_path)
+        self.log(f'the console runs a different seed than {name}; looking for the right ROM file...')
+        path, payload = find_matching_rom(os.path.dirname(os.path.abspath(self.rom_path)), want, skip=self.rom_path)
+        if path is None:
+            self.log(f'no ROM file for this seed (player {want[0]}) next to {name}; '
+                     'the tracker may show wrong settings. Pick the right ROM and start again.')
+            self.status('rom_file', 'mismatch')
+            return
+        memory.payload = payload
+        self.rom_path = path
+        self.log(f'switched to {os.path.basename(path)}')
+        self.status('rom_file', path)
+
     def send_to_rom(self, packet, key=None):
         """Queues a 16-byte packet for the ROM. Call from the bridge thread (extensions do)."""
         self._sender.put(packet, key)
@@ -645,6 +700,7 @@ class Bridge:
                         continue
                     if data[:4] == b'OoTR':
                         self.log(describe(data))
+                        self._check_rom(memory, data)
                         sender.clear()
                         progressive = int(any(ext.progressive_items for ext in self.extensions))
                         sender.put(b'MW' + bytes([PROTOCOL_VERSION, 1, progressive]) + bytes(11), key='hello')
