@@ -79,7 +79,10 @@ class App:
         ttk.Label(main, text='Seed ROM:').grid(row=0, column=0, sticky='w', pady=2)
         self.rom_var = tk.StringVar(value=self.settings.get('rom', ''))
         ttk.Entry(main, textvariable=self.rom_var).grid(row=0, column=1, sticky='ew', padx=5)
-        ttk.Button(main, text='Browse...', command=self.browse_rom).grid(row=0, column=2, sticky='ew')
+        rom_buttons = ttk.Frame(main)
+        rom_buttons.grid(row=0, column=2, sticky='ew')
+        ttk.Button(rom_buttons, text='Browse...', command=self.browse_rom).pack(side='left', fill='x', expand=True)
+        ttk.Button(rom_buttons, text='Newest', command=self.newest_rom).pack(side='left', fill='x', expand=True, padx=(5, 0))
 
         ttk.Label(main, text='Serial port:').grid(row=1, column=0, sticky='w', pady=2)
         port_row = ttk.Frame(main)
@@ -151,6 +154,22 @@ class App:
             filetypes=[('N64 ROM', '*.z64'), ('All files', '*')])
         if path:
             self.rom_var.set(path)
+
+    def newest_rom(self):
+        """Pick the ROM the randomizer made last: its window does not say what it called the file."""
+        folder = os.path.dirname(self.rom_var.get().strip()) or os.path.expanduser('~')
+        try:
+            roms = [os.path.join(folder, name) for name in os.listdir(folder)
+                    if name.lower().endswith('.z64') and not name.lower().endswith('_uncompressed.z64')]
+        except OSError:
+            roms = []
+        if not roms:
+            messagebox.showinfo(APP_NAME, f'No .z64 file in {folder}. Use Browse... once to pick the output folder.')
+            return
+        newest = max(roms, key=os.path.getmtime)
+        self.rom_var.set(newest)
+        self.append_log(f'newest ROM: {os.path.basename(newest)} '
+                        f'(made {time.strftime("%H:%M", time.localtime(os.path.getmtime(newest)))})')
 
     def refresh_ports(self):
         ports = core.list_ports()
