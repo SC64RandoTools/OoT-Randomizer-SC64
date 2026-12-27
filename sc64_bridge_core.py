@@ -17,6 +17,7 @@ Serial access uses pyserial when available (needed on Windows) and falls back to
 import base64
 import json
 import os
+import queue
 import select
 import socket
 import struct
@@ -55,6 +56,16 @@ SCENE_FLAGS_SIZE = 0x1C
 PAYLOAD_RAM = 0x00400000
 PAYLOAD_ROM = 0x03480000   # virtual ROM address of the randomizer payload
 PAYLOAD_MAX = 0x00100000
+
+# A few items for testing the receiving side of multiworld (ids as in ItemList.py's GetItemId)
+TEST_ITEMS = (
+    ('Piece of Heart', 0x003E),
+    ('Red Rupee (20)', 0x004E),
+    ('Purple Rupee (50)', 0x0055),
+    ('Bombs (20)', 0x0067),
+    ('Arrows (30)', 0x004B),
+    ('Deku Nuts (10)', 0x0064),
+)
 
 MSG_READ_BLOCK = 0x0F
 MSG_GET_EMULATOR_CORE_ID = 0xE3
@@ -437,6 +448,7 @@ class Bridge:
         self.on_log = on_log or (lambda text, verbose: None)
         self.on_status = on_status or (lambda key, value: None)
         self._stop = threading.Event()
+        self._outgoing_items = queue.Queue()
         self.thread = None
 
     def log(self, text, verbose=False):
@@ -457,6 +469,10 @@ class Bridge:
         self._stop.set()
         if self.thread and self.thread is not threading.current_thread():
             self.thread.join(timeout=3)
+
+    def send_item(self, item_id):
+        """Gives the player an item, the way a multiworld server would (packet 0x02). Thread-safe."""
+        self._outgoing_items.put(item_id)
 
     def running(self):
         return self.thread is not None and self.thread.is_alive()
@@ -524,6 +540,17 @@ class Bridge:
                         segments_seen = set()
                         next_save_request = now + SAVE_REQUEST_INTERVAL
 
+            try:
+                item_id = self._outgoing_items.get_nowait()
+            except queue.Empty:
+                item_id = None
+            if item_id is not None:
+                if state == 'mw' and memory.in_game:
+                    link.send_to_n64(bytes([0x02, item_id >> 8, item_id & 0xFF]) + bytes(13))
+                    self.log(f'sent item 0x{item_id:04X} to the console')
+                else:
+                    self.log('cannot send an item now: load a file on the console first')
+
             frames = link.poll()
             if not frames:
                 time.sleep(0.01)
@@ -579,6 +606,9 @@ class Bridge:
                         if ltype == 1 and flag < 32:
                             memory.opened_chests.add((scene, flag))
                             memory.apply_chests()
+                        next_save_request = time.time() + SAVE_REQUEST_AFTER_ITEM
+                    elif data[0] == 0x04:
+                        self.log('the console gave the received item to the player')
                         next_save_request = time.time() + SAVE_REQUEST_AFTER_ITEM
                     else:
                         self.debug(describe(data))

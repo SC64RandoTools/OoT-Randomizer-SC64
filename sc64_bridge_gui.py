@@ -108,19 +108,27 @@ class App:
         self.set_status('game', 'none')
         self.set_status('poptracker', 'off')
 
+        test = ttk.LabelFrame(main, text='Multiworld test: give yourself an item', padding=(10, 5))
+        test.grid(row=3, column=0, columnspan=3, sticky='ew', pady=(0, 5))
+        self.item_var = tk.StringVar(value=core.TEST_ITEMS[0][0])
+        ttk.Combobox(test, textvariable=self.item_var, state='readonly',
+                     values=[name for name, _ in core.TEST_ITEMS]).pack(side='left')
+        ttk.Button(test, text='Send to console', command=self.send_test_item).pack(side='left', padx=5)
+        ttk.Label(test, text='(changes your save, like a received multiworld item)', foreground='#666666').pack(side='left')
+
         log_head = ttk.Frame(main)
-        log_head.grid(row=3, column=0, columnspan=3, sticky='ew')
+        log_head.grid(row=4, column=0, columnspan=3, sticky='ew')
         ttk.Label(log_head, text='Log').pack(side='left')
         ttk.Button(log_head, text='Copy', command=self.copy_log).pack(side='right')
         self.verbose_var = tk.BooleanVar(value=self.settings.get('verbose', False))
         ttk.Checkbutton(log_head, text='Show save transfers', variable=self.verbose_var).pack(side='right', padx=10)
 
         self.log_box = ScrolledText(main, height=12, state='disabled', wrap='word')
-        self.log_box.grid(row=4, column=0, columnspan=3, sticky='nsew')
-        main.rowconfigure(4, weight=1)
+        self.log_box.grid(row=5, column=0, columnspan=3, sticky='nsew')
+        main.rowconfigure(5, weight=1)
 
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
-        ttk.Label(main, text=hint, foreground='#666666').grid(row=5, column=0, columnspan=3, sticky='w', pady=(5, 0))
+        ttk.Label(main, text=hint, foreground='#666666').grid(row=6, column=0, columnspan=3, sticky='w', pady=(5, 0))
 
         self.refresh_ports()
         if core.serial is None and os.name != 'posix':
@@ -161,6 +169,13 @@ class App:
             self.log_box.delete('1.0', f'{lines - 2000}.0')
         self.log_box.see('end')
         self.log_box.configure(state='disabled')
+
+    def send_test_item(self):
+        if not (self.bridge and self.bridge.running()):
+            messagebox.showinfo(APP_NAME, 'Start the bridge and load a file on the console first.')
+            return
+        item_id = dict(core.TEST_ITEMS)[self.item_var.get()]
+        self.bridge.send_item(item_id)
 
     def copy_log(self):
         self.root.clipboard_clear()
