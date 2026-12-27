@@ -14,7 +14,7 @@ import sys
 import termios
 import time
 
-PORT = sys.argv[1] if len(sys.argv) > 1 else '/dev/ttyUSB0'
+DEFAULT_PORT = '/dev/ttyUSB0'
 DATATYPE = 0x02  # raw binary, matches SC64_USB_DATATYPE in everdrive.c
 PROTOCOL_VERSION = 1
 RESET_PACKET = bytes([0x01]) + bytes(15)  # a file-select state packet never has an all-zero name
@@ -141,6 +141,7 @@ def describe(data):
 
 def main():
     sys.stdout.reconfigure(line_buffering=True)
+    PORT = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PORT
     fd = open_port(PORT)
     reader = Reader(fd)
     reset_link(fd)

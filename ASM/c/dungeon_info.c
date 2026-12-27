@@ -942,8 +942,13 @@ void draw_dungeon_info(z64_disp_buf_t* db) {
         gDPSetPrimColor(db->p++, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF);
 
         if (everdrive_detection_state == ED64_DETECTION_PRESENT) {
-            char top_text[16] = "EverDrive found";
-            text_print(db, top_text, left, top);
+            if (everdrive_is_sc64()) {
+                char top_text[19] = "SummerCart64 found";
+                text_print(db, top_text, left, top);
+            } else {
+                char top_text[16] = "EverDrive found";
+                text_print(db, top_text, left, top);
+            }
             top += icon_size + padding;
             switch (everdrive_protocol_state) {
                 case EVERDRIVE_PROTOCOL_STATE_INIT: {

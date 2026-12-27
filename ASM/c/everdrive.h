@@ -12,6 +12,7 @@
 #define EVERDRIVE_PROTOCOL_STATE_MW        0x02
 
 bool everdrive_detect();
+bool everdrive_is_sc64();
 bool everdrive_read(uint8_t *buf);
 bool everdrive_write(uint32_t len, uint8_t *buf);
 void everdrive_frame(bool in_game);

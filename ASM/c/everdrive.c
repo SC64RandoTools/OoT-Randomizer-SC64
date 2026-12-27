@@ -332,6 +332,11 @@ bool everdrive_detect() {
     return everdrive_detection_state == ED64_DETECTION_PRESENT;
 }
 
+// The USB link works on both carts; this only tells them apart, e.g. for status displays.
+bool everdrive_is_sc64() {
+    return usb_cart == USB_CART_SC64;
+}
+
 bool everdrive_read(uint8_t *buf) {
     if (usb_cart == USB_CART_SC64) {
         return sc64_usb_read(buf);
@@ -572,6 +577,17 @@ void everdrive_frame(bool in_game) {
                         override.value.base.player = incoming_item == 0xca ? (PLAYER_ID == 1 ? 2 : 1) : PLAYER_ID;
                         override.value.base.item_id = incoming_item;
                         push_pending_item(override);
+                    } else if (EVERDRIVE_READ_BUF[0] == 0x10) {
+                        // request a fresh copy of the save context, for auto-trackers;
+                        // ignored outside of normal gameplay (title screen, cutscene loads, file select)
+                        if (
+                            in_game
+                            && z64_logo_state != 0x802C5880
+                            && z64_logo_state != 0
+                            && z64_file.game_mode == 0
+                        ) {
+                            everdrive_update_in_game(true);
+                        }
                     } else if (EVERDRIVE_READ_BUF[0] == 'c') {
                         everdrive_handshake();
                     } else {
