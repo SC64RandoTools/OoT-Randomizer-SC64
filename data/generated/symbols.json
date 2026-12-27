@@ -32,7 +32,7 @@
         "length": 4
     },
     "AUDIO_THREAD_MEM_START": {
-        "address": "034ECE40",
+        "address": "034E8F70",
         "length": 0
     },
     "AUTO_TRACKER_CONTEXT": {
@@ -380,11 +380,11 @@
         "length": 1
     },
     "CHEST_SIZE_MATCH_CONTENTS": {
-        "address": "034D03D4",
+        "address": "034CC5C8",
         "length": 4
     },
     "CHEST_SIZE_TEXTURE": {
-        "address": "034D03D0",
+        "address": "034CC5C4",
         "length": 4
     },
     "CHEST_SKULL_TEXTURE": {
@@ -392,15 +392,15 @@
         "length": 1
     },
     "CHEST_TEXTURE_MATCH_CONTENTS": {
-        "address": "034D03D8",
+        "address": "034CC5CC",
         "length": 4
     },
     "CHEST_TYPES": {
-        "address": "034AF840",
+        "address": "034ABA94",
         "length": 32
     },
     "COMPLETE_MASK_QUEST": {
-        "address": "034EAC60",
+        "address": "034E6E10",
         "length": 1
     },
     "COOP_CONTEXT": {
@@ -444,11 +444,11 @@
         "length": 1
     },
     "DPAD_RESOURCE": {
-        "address": "034ACB60",
+        "address": "034A8DC8",
         "length": 0
     },
     "DPAD_RESOURCE_END": {
-        "address": "034AD360",
+        "address": "034A95C8",
         "length": 0
     },
     "DUNGEONS_SHUFFLED": {
@@ -460,15 +460,15 @@
         "length": 1
     },
     "EVERDRIVE_MESSAGE_PING": {
-        "address": "034D0484",
+        "address": "034CC660",
         "length": 16
     },
     "EVERDRIVE_MESSAGE_RESET": {
-        "address": "034B1D10",
+        "address": "034ADF50",
         "length": 16
     },
     "EVERDRIVE_PROTOCOL_VERSION": {
-        "address": "034B1D3C",
+        "address": "034ADF7C",
         "length": 1
     },
     "EVERDRIVE_READ_BUF": {
@@ -488,7 +488,7 @@
         "length": 1
     },
     "EXTRA_BOWLING_SHUFFLE": {
-        "address": "034D03C0",
+        "address": "034CC5C0",
         "length": 4
     },
     "FAST_BUNNY_HOOD_ENABLED": {
@@ -500,7 +500,7 @@
         "length": 1
     },
     "FILENAME_ENCODING": {
-        "address": "034CFDB0",
+        "address": "034CBFD4",
         "length": 256
     },
     "FIX_BROKEN_DROPS": {
@@ -512,19 +512,19 @@
         "length": 160
     },
     "FONT_CHAR_TEX_HEIGHT": {
-        "address": "034AC8E4",
+        "address": "034A8B4C",
         "length": 4
     },
     "FONT_CHAR_TEX_WIDTH": {
-        "address": "034AC8E8",
+        "address": "034A8B50",
         "length": 4
     },
     "FONT_RESOURCE": {
-        "address": "034AD360",
+        "address": "034A95C8",
         "length": 0
     },
     "FONT_RESOURCE_END": {
-        "address": "034AE828",
+        "address": "034AAA90",
         "length": 0
     },
     "FREE_BOMBCHU_DROPS": {
@@ -536,11 +536,11 @@
         "length": 4
     },
     "GANON_BOSS_KEY_CONDITION": {
-        "address": "034EAD92",
+        "address": "034E6EFE",
         "length": 1
     },
     "GANON_BOSS_KEY_CONDITION_COUNT": {
-        "address": "034EAD90",
+        "address": "034E6EFC",
         "length": 2
     },
     "GET_CHEST_OVERRIDE_WRAPPER": {
@@ -612,7 +612,7 @@
         "length": 1
     },
     "KAKARIKO_WEATHER_FORECAST": {
-        "address": "034EAE30",
+        "address": "034E6F6C",
         "length": 1
     },
     "KING_DODONGO_BONKS": {
@@ -636,7 +636,7 @@
         "length": 1
     },
     "MAX_RUPEES": {
-        "address": "034EAC62",
+        "address": "034E6E12",
         "length": 1
     },
     "MOVED_ADULT_KING_ZORA": {
@@ -660,11 +660,11 @@
         "length": 1
     },
     "NO_ESCAPE_SEQUENCE": {
-        "address": "034D0500",
+        "address": "034CC6C2",
         "length": 1
     },
     "NUM_FONT_CHARS": {
-        "address": "034AC8E0",
+        "address": "034A8B48",
         "length": 4
     },
     "OCARINAS_SHUFFLED": {
@@ -672,7 +672,7 @@
         "length": 1
     },
     "OPEN_KAKARIKO": {
-        "address": "034EAC61",
+        "address": "034E6E11",
         "length": 1
     },
     "OUTGOING_ITEM": {
@@ -752,7 +752,7 @@
         "length": 2
     },
     "RANDOMIZER_RNG_SEED": {
-        "address": "034EAD80",
+        "address": "034E6EF8",
         "length": 4
     },
     "RANDO_CONTEXT": {
@@ -760,7 +760,7 @@
         "length": 4
     },
     "REQUIRED_PENDING_FRAMES": {
-        "address": "034AC4B0",
+        "address": "034A87B0",
         "length": 1
     },
     "REWARDS_AS_ITEMS": {
@@ -768,7 +768,7 @@
         "length": 1
     },
     "RNG_SEED_INT": {
-        "address": "034D0170",
+        "address": "034CC388",
         "length": 4
     },
     "SET_BONK_FLAG": {
@@ -852,7 +852,7 @@
         "length": 1
     },
     "Sram_InitNewSave": {
-        "address": "034D01C0",
+        "address": "034CC3CC",
         "length": 4
     },
     "TCG_REQUIRES_LENS": {
@@ -860,7 +860,7 @@
         "length": 1
     },
     "TIMEOUT_ERROR": {
-        "address": "034B1D2C",
+        "address": "034ADF6C",
         "length": 16
     },
     "TIME_STRING_TXT": {
@@ -880,11 +880,11 @@
         "length": 2
     },
     "TRIFORCE_SPRITE_RESOURCE": {
-        "address": "034AE828",
+        "address": "034AAA90",
         "length": 0
     },
     "TRIFORCE_SPRITE_RESOURCE_END": {
-        "address": "034AF828",
+        "address": "034ABA90",
         "length": 0
     },
     "TWINROVA_ACTION_TIMER": {
@@ -912,647 +912,647 @@
         "length": 16
     },
     "a_button": {
-        "address": "034B2060",
+        "address": "034AE298",
         "length": 4
     },
     "a_note_b": {
-        "address": "034B204C",
+        "address": "034AE284",
         "length": 4
     },
     "a_note_font_glow_base": {
-        "address": "034B2034",
+        "address": "034AE26C",
         "length": 4
     },
     "a_note_font_glow_max": {
-        "address": "034B2030",
+        "address": "034AE268",
         "length": 4
     },
     "a_note_g": {
-        "address": "034B2050",
+        "address": "034AE288",
         "length": 4
     },
     "a_note_glow_base": {
-        "address": "034B203C",
+        "address": "034AE274",
         "length": 4
     },
     "a_note_glow_max": {
-        "address": "034B2038",
+        "address": "034AE270",
         "length": 4
     },
     "a_note_r": {
-        "address": "034B2054",
+        "address": "034AE28C",
         "length": 4
     },
     "active_item_action_id": {
-        "address": "034D2284",
+        "address": "034CE43C",
         "length": 4
     },
     "active_item_fast_chest": {
-        "address": "034D2274",
+        "address": "034CE42C",
         "length": 4
     },
     "active_item_graphic_id": {
-        "address": "034D2278",
+        "address": "034CE430",
         "length": 4
     },
     "active_item_object_id": {
-        "address": "034D227C",
+        "address": "034CE434",
         "length": 4
     },
     "active_item_row": {
-        "address": "034D2288",
+        "address": "034CE440",
         "length": 4
     },
     "active_item_text_id": {
-        "address": "034D2280",
+        "address": "034CE438",
         "length": 4
     },
     "active_override": {
-        "address": "034D2290",
+        "address": "034CE448",
         "length": 16
     },
     "active_override_is_outgoing": {
-        "address": "034D228C",
+        "address": "034CE444",
         "length": 4
     },
     "actor_categories": {
-        "address": "034AF8C0",
+        "address": "034ABB14",
         "length": 192
     },
     "adultSkeleton": {
-        "address": "034CFFAC",
+        "address": "034CC1D0",
         "length": 252
     },
     "adult_safe": {
-        "address": "034EAC92",
+        "address": "034E6E1E",
         "length": 1
     },
     "alt_overrides": {
-        "address": "034D06B0",
+        "address": "034CC868",
         "length": 3200
     },
     "b_button": {
-        "address": "034B205C",
+        "address": "034AE294",
         "length": 4
     },
     "beating_dd": {
-        "address": "034B2068",
+        "address": "034AE2A0",
         "length": 4
     },
     "beating_no_dd": {
-        "address": "034B2070",
+        "address": "034AE2A8",
         "length": 4
     },
     "bgm_sequence_ids": {
-        "address": "034D00B0",
+        "address": "034CC2CC",
         "length": 188
     },
     "bk_display": {
-        "address": "034D0472",
+        "address": "034CC656",
         "length": 1
     },
     "boss_display": {
-        "address": "034D0470",
+        "address": "034CC654",
         "length": 1
     },
     "bosses": {
-        "address": "034B1988",
+        "address": "034ADBD0",
         "length": 108
     },
     "bosses_warps": {
-        "address": "034B0004",
+        "address": "034AC258",
         "length": 340
     },
     "botw_rooms": {
-        "address": "034B0968",
+        "address": "034ACBBC",
         "length": 208
     },
     "buffer_password": {
-        "address": "034D04F0",
+        "address": "034CC6B8",
         "length": 6
     },
     "buttons_sprite": {
-        "address": "034B1EF0",
+        "address": "034AE128",
         "length": 16
     },
     "c_button": {
-        "address": "034B2058",
+        "address": "034AE290",
         "length": 4
     },
     "c_note_b": {
-        "address": "034B2040",
+        "address": "034AE278",
         "length": 4
     },
     "c_note_font_glow_base": {
-        "address": "034B2024",
+        "address": "034AE25C",
         "length": 4
     },
     "c_note_font_glow_max": {
-        "address": "034B2020",
+        "address": "034AE258",
         "length": 4
     },
     "c_note_g": {
-        "address": "034B2044",
+        "address": "034AE27C",
         "length": 4
     },
     "c_note_glow_base": {
-        "address": "034B202C",
+        "address": "034AE264",
         "length": 4
     },
     "c_note_glow_max": {
-        "address": "034B2028",
+        "address": "034AE260",
         "length": 4
     },
     "c_note_r": {
-        "address": "034B2048",
+        "address": "034AE280",
         "length": 4
     },
     "cfg_item_overrides": {
-        "address": "034D22B8",
+        "address": "034CE470",
         "length": 35200
     },
     "childSkeleton": {
-        "address": "034CFEB0",
+        "address": "034CC0D4",
         "length": 252
     },
     "child_safe": {
-        "address": "034EAC91",
+        "address": "034E6E1D",
         "length": 1
     },
     "collectible_mutex": {
-        "address": "034D0620",
+        "address": "034CC7D8",
         "length": 4
     },
     "collectible_override": {
-        "address": "034D0610",
+        "address": "034CC7C8",
         "length": 16
     },
     "collectible_override_flags": {
-        "address": "034D06A8",
+        "address": "034CC860",
         "length": 4
     },
     "cooldown": {
-        "address": "034D04F6",
+        "address": "034CC6BE",
         "length": 2
     },
     "curr_drawn_actor": {
-        "address": "034EACA0",
+        "address": "034E6E24",
         "length": 4
     },
     "curr_scene_setup": {
-        "address": "034EAE00",
+        "address": "034E6F58",
         "length": 1
     },
     "current_textbox_id": {
-        "address": "034EAC72",
+        "address": "034E6E16",
         "length": 2
     },
     "dc_rooms": {
-        "address": "034B1188",
+        "address": "034AD3DC",
         "length": 208
     },
     "debug_text_color": {
-        "address": "034B1600",
+        "address": "034AD854",
         "length": 3
     },
     "debug_text_height": {
-        "address": "034AC1DC",
+        "address": "034A8518",
         "length": 1
     },
     "debug_text_width": {
-        "address": "034AC1DD",
+        "address": "034A8519",
         "length": 1
     },
     "defaultDDHeart": {
-        "address": "034AC53C",
+        "address": "034A8824",
         "length": 6
     },
     "defaultHeart": {
-        "address": "034AC544",
+        "address": "034A882C",
         "length": 6
     },
     "deku_rooms": {
-        "address": "034B1258",
+        "address": "034AD4AC",
         "length": 312
     },
     "dpad_sprite": {
-        "address": "034B1F80",
+        "address": "034AE1B8",
         "length": 16
     },
     "drop_collectible_override_flag": {
-        "address": "034D22A4",
+        "address": "034CE45C",
         "length": 8
     },
     "dummy_actor": {
-        "address": "034D22AC",
+        "address": "034CE464",
         "length": 4
     },
     "dungeon_count": {
-        "address": "034B1CC4",
+        "address": "034ADF0C",
         "length": 4
     },
     "dungeon_rooms": {
-        "address": "034B0488",
+        "address": "034AC6DC",
         "length": 104
     },
     "dungeon_warps": {
-        "address": "034B1390",
+        "address": "034AD5E4",
         "length": 442
     },
     "dungeons": {
-        "address": "034B19F4",
+        "address": "034ADC3C",
         "length": 720
     },
     "empty_dlist": {
-        "address": "034B1FE0",
+        "address": "034AE218",
         "length": 8
     },
     "everdrive_detection_state": {
-        "address": "034D0495",
+        "address": "034CC671",
         "length": 1
     },
     "everdrive_file_name": {
-        "address": "034B1D20",
+        "address": "034ADF60",
         "length": 8
     },
     "everdrive_in_game": {
-        "address": "034B1D28",
+        "address": "034ADF68",
         "length": 1
     },
     "everdrive_protocol_state": {
-        "address": "034D0494",
+        "address": "034CC670",
         "length": 1
     },
     "extended_savectx": {
-        "address": "034EADA0",
+        "address": "034E6F00",
         "length": 88
     },
     "extern_ctxt": {
-        "address": "034B1D40",
+        "address": "034ADF80",
         "length": 20
     },
     "fire_rooms": {
-        "address": "034B0E48",
+        "address": "034AD09C",
         "length": 364
     },
     "flag_categories": {
-        "address": "034AF860",
+        "address": "034ABAB4",
         "length": 96
     },
     "float_precision": {
-        "address": "034B15FD",
+        "address": "034AD851",
         "length": 1
     },
     "font_sprite": {
-        "address": "034B1F90",
+        "address": "034AE1C8",
         "length": 16
     },
     "forest_rooms": {
-        "address": "034B0FB4",
+        "address": "034AD208",
         "length": 312
     },
     "frames_since_last_ping": {
-        "address": "034D0480",
+        "address": "034CC65C",
         "length": 1
     },
     "freecam_modes": {
-        "address": "034AC330",
+        "address": "034A8658",
         "length": 66
     },
     "ganon_rooms": {
-        "address": "034B04F0",
+        "address": "034AC744",
         "length": 364
     },
     "gtg_rooms": {
-        "address": "034B065C",
+        "address": "034AC8B0",
         "length": 312
     },
     "hash_sprites": {
-        "address": "034B1EC4",
+        "address": "034AE100",
         "length": 8
     },
     "hash_symbols": {
-        "address": "034B1E84",
+        "address": "034AE0C0",
         "length": 64
     },
     "heap_next": {
-        "address": "034EAE20",
+        "address": "034E6F68",
         "length": 4
     },
     "heart_sprite": {
-        "address": "034B1F10",
+        "address": "034AE148",
         "length": 16
     },
     "hideout_rooms": {
-        "address": "034B0794",
+        "address": "034AC9E8",
         "length": 208
     },
     "hint_area_names": {
-        "address": "034B161C",
+        "address": "034AD864",
         "length": 851
     },
     "ice_rooms": {
-        "address": "034B0864",
+        "address": "034ACAB8",
         "length": 260
     },
     "icon_sprites": {
-        "address": "034AC410",
+        "address": "034A8728",
         "length": 12
     },
     "illegal_model": {
-        "address": "034EAC94",
+        "address": "034E6E20",
         "length": 2
     },
     "incoming_junk": {
-        "address": "034D2270",
+        "address": "034CE428",
         "length": 2
     },
     "input_icon_height": {
-        "address": "034AC55A",
+        "address": "034A883E",
         "length": 1
     },
     "input_icon_width": {
-        "address": "034AC55B",
+        "address": "034A883F",
         "length": 1
     },
     "input_local_copy": {
-        "address": "034D03E0",
+        "address": "034CC5D0",
         "length": 24
     },
     "input_number_height": {
-        "address": "034AC558",
+        "address": "034A883C",
         "length": 1
     },
     "input_number_width": {
-        "address": "034AC559",
+        "address": "034A883D",
         "length": 1
     },
     "item_digit_sprite": {
-        "address": "034B1F30",
+        "address": "034AE168",
         "length": 16
     },
     "item_draw_table": {
-        "address": "034B2080",
+        "address": "034AE2AC",
         "length": 5904
     },
     "item_overrides_count": {
-        "address": "034D22B0",
+        "address": "034CE468",
         "length": 4
     },
     "item_table": {
-        "address": "034B38C0",
+        "address": "034AFAE8",
         "length": 115948
     },
     "items": {
-        "address": "034B1ED8",
+        "address": "034AE110",
         "length": 21
     },
     "items_debug": {
-        "address": "034AF980",
+        "address": "034ABBD4",
         "length": 1666
     },
     "items_sprite": {
-        "address": "034B1FB0",
+        "address": "034AE1E8",
         "length": 16
     },
     "jabu_rooms": {
-        "address": "034B10EC",
+        "address": "034AD340",
         "length": 156
     },
     "key_counts": {
-        "address": "034B3898",
+        "address": "034AFAC4",
         "length": 34
     },
     "key_rupee_clock_sprite": {
-        "address": "034B1F50",
+        "address": "034AE188",
         "length": 16
     },
     "last_fog_distance": {
-        "address": "034B1D54",
+        "address": "034ADF94",
         "length": 4
     },
     "left_alignment": {
-        "address": "034AC556",
+        "address": "034A883A",
         "length": 2
     },
     "linkhead_skull_sprite": {
-        "address": "034B1F20",
+        "address": "034AE158",
         "length": 16
     },
     "loaded_room_bit_offset": {
-        "address": "034B1ED0",
+        "address": "034AE108",
         "length": 2
     },
     "loaded_scene_room_setup": {
-        "address": "034B1ED4",
+        "address": "034AE10C",
         "length": 4
     },
     "medals": {
-        "address": "034B1970",
+        "address": "034ADBB8",
         "length": 24
     },
     "medals_sprite": {
-        "address": "034B1FC0",
+        "address": "034AE1F8",
         "length": 16
     },
     "menu_categories": {
-        "address": "034B154C",
+        "address": "034AD7A0",
         "length": 176
     },
     "menu_cooldown": {
-        "address": "034B15FC",
+        "address": "034AD850",
         "length": 1
     },
     "missing_dlist": {
-        "address": "034EAC90",
+        "address": "034E6E1C",
         "length": 1
     },
     "normal_dd": {
-        "address": "034B2064",
+        "address": "034AE29C",
         "length": 4
     },
     "normal_no_dd": {
-        "address": "034B206C",
+        "address": "034AE2A4",
         "length": 4
     },
     "num_override_flags": {
-        "address": "034D06AC",
+        "address": "034CC864",
         "length": 2
     },
     "num_to_bits": {
-        "address": "034D0180",
+        "address": "034CC38C",
         "length": 64
     },
     "object_slots": {
-        "address": "034EACA4",
+        "address": "034E6E28",
         "length": 192
     },
     "ocarina_button_sprite": {
-        "address": "034B1F00",
+        "address": "034AE138",
         "length": 16
     },
     "outgoing_queue": {
-        "address": "034D0628",
+        "address": "034CC7E0",
         "length": 128
     },
     "overworld_warps": {
-        "address": "034B0158",
+        "address": "034AC3AC",
         "length": 816
     },
     "password_index": {
-        "address": "034B1E80",
+        "address": "034AE0BC",
         "length": 1
     },
     "quest_items_sprite": {
-        "address": "034B1FA0",
+        "address": "034AE1D8",
         "length": 16
     },
     "randoGfxPoolIndex": {
-        "address": "034DAC40",
+        "address": "034D6DF0",
         "length": 1
     },
     "randoGfxPools": {
-        "address": "034DAC48",
+        "address": "034D6DF8",
         "length": 65536
     },
     "rando_overlay_db": {
-        "address": "034EAC50",
+        "address": "034E6E00",
         "length": 16
     },
     "reward_rows": {
-        "address": "034B1610",
+        "address": "034AD858",
         "length": 9
     },
     "room_flags": {
-        "address": "034D0510",
+        "address": "034CC6C8",
         "length": 256
     },
     "rupee_colors": {
-        "address": "034AC530",
+        "address": "034A8818",
         "length": 12
     },
     "rupee_digit_sprite": {
-        "address": "034B1F40",
+        "address": "034AE178",
         "length": 16
     },
     "satisfied_ice_percent_frames": {
-        "address": "034EAE10",
+        "address": "034E6F5C",
         "length": 1
     },
     "satisfied_pending_frames": {
-        "address": "034D226E",
+        "address": "034CE426",
         "length": 1
     },
     "scene_fog_distance": {
-        "address": "034B1D58",
+        "address": "034ADF98",
         "length": 4
     },
     "setup_db": {
-        "address": "034B1FE8",
+        "address": "034AE220",
         "length": 40
     },
     "shadow_rooms": {
-        "address": "034B0B70",
+        "address": "034ACDC4",
         "length": 416
     },
     "shooting_gallery_show_message": {
-        "address": "034EAC71",
+        "address": "034E6E15",
         "length": 1
     },
     "show_clock": {
-        "address": "034D03F9",
+        "address": "034CC5E9",
         "length": 1
     },
     "show_textbox_id": {
-        "address": "034D03F8",
+        "address": "034CC5E8",
         "length": 1
     },
     "silver_rupee_vars": {
-        "address": "034B3790",
+        "address": "034AF9BC",
         "length": 264
     },
     "song_note_sprite": {
-        "address": "034B1F60",
+        "address": "034AE198",
         "length": 16
     },
     "spawn_actor_with_flag": {
-        "address": "034D22A0",
+        "address": "034CE458",
         "length": 4
     },
     "spirit_rooms": {
-        "address": "034B0A38",
+        "address": "034ACC8C",
         "length": 312
     },
     "stones_sprite": {
-        "address": "034B1FD0",
+        "address": "034AE208",
         "length": 16
     },
     "tentatives": {
-        "address": "034D04F8",
+        "address": "034CC6C0",
         "length": 2
     },
     "text_cursor_border_base": {
-        "address": "034B2014",
+        "address": "034AE24C",
         "length": 4
     },
     "text_cursor_border_max": {
-        "address": "034B2010",
+        "address": "034AE248",
         "length": 4
     },
     "text_cursor_inner_base": {
-        "address": "034B201C",
+        "address": "034AE254",
         "length": 4
     },
     "text_cursor_inner_max": {
-        "address": "034B2018",
+        "address": "034AE250",
         "length": 4
     },
     "text_height": {
-        "address": "034AC6DC",
+        "address": "034A89A0",
         "length": 4
     },
     "text_width": {
-        "address": "034AC6E0",
+        "address": "034A89A4",
         "length": 4
     },
     "texture_table": {
-        "address": "034D01D0",
+        "address": "034CC3D0",
         "length": 496
     },
     "top_alignment": {
-        "address": "034AC554",
+        "address": "034A8838",
         "length": 2
     },
     "trade_quest_items": {
-        "address": "034AC8F8",
+        "address": "034A8B5C",
         "length": 616
     },
     "treasure_chest_game_show_message": {
-        "address": "034EAC70",
+        "address": "034E6E14",
         "length": 1
     },
     "triforce_sprite": {
-        "address": "034B1F70",
+        "address": "034AE1A8",
         "length": 16
     },
     "water_rooms": {
-        "address": "034B0D10",
+        "address": "034ACF64",
         "length": 312
     },
     "world_display": {
-        "address": "034D0471",
+        "address": "034CC655",
         "length": 1
     },
     "xflag_room_blob": {
-        "address": "034D1330",
+        "address": "034CD4E8",
         "length": 3000
     },
     "xflag_room_table": {
-        "address": "034D1EE8",
+        "address": "034CE0A0",
         "length": 700
     },
     "xflag_scene_table": {
-        "address": "034D21A4",
+        "address": "034CE35C",
         "length": 202
     }
 }

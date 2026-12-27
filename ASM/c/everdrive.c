@@ -162,6 +162,148 @@ void cart_unlock() {
     set_irqf(cart_irqf);
 }
 
+// SummerCart64 backend.
+//
+// The SC64 exposes its USB link through a small command interface: arguments go to
+// DATA0/DATA1, the command character to SR_CMD, then SR_CMD is polled until not busy.
+// USB payloads are staged in the cart's SDRAM, behind the end of even an uncompressed
+// 64 MiB ROM's data (the same area UNFLoader uses), so the game's ROM is not touched.
+// The packets carried are exactly the EverDrive protocol's, so the PC side only needs
+// to unwrap the SC64's own framing.
+
+#define SC64_REG_SR_CMD     0xBFFF0000
+#define SC64_REG_DATA0      0xBFFF0004
+#define SC64_REG_DATA1      0xBFFF0008
+#define SC64_REG_IDENTIFIER 0xBFFF000C
+#define SC64_REG_KEY        0xBFFF0010
+
+#define SC64_SR_CMD_BUSY  0x80000000
+#define SC64_SR_CMD_ERROR 0x40000000
+
+#define SC64_IDENTIFIER   0x53437632 // "SCv2"
+#define SC64_KEY_RESET    0x00000000
+#define SC64_KEY_UNLOCK_1 0x5F554E4C
+#define SC64_KEY_UNLOCK_2 0x4F434B5F
+
+#define SC64_CMD_CONFIG_SET       'C'
+#define SC64_CMD_USB_WRITE_STATUS 'U'
+#define SC64_CMD_USB_WRITE        'M'
+#define SC64_CMD_USB_READ_STATUS  'u'
+#define SC64_CMD_USB_READ         'm'
+
+#define SC64_CFG_ROM_WRITE_ENABLE 1
+#define SC64_USB_STATUS_BUSY      0x80000000
+
+#define SC64_USB_DATATYPE   0x02       // raw binary, as in UNFLoader
+#define SC64_USB_BUFFER_PI  0x13800000 // SDRAM offset 0x03800000, as seen on the PI bus
+#define SC64_USB_BUFFER     (0xA0000000 | SC64_USB_BUFFER_PI)
+
+#define SC64_CMD_TIMEOUT 100000
+#define SC64_USB_TIMEOUT 100000
+
+#define USB_CART_NONE      0
+#define USB_CART_EVERDRIVE 1
+#define USB_CART_SC64      2
+
+static uint8_t usb_cart = USB_CART_NONE;
+
+// Runs one SC64 command. Returns false on error or if the cart stays busy.
+static bool sc64_cmd(uint8_t cmd, uint32_t arg0, uint32_t arg1, uint32_t *res0, uint32_t *res1) {
+    __pi_write_raw(SC64_REG_DATA0, arg0);
+    __pi_write_raw(SC64_REG_DATA1, arg1);
+    __pi_write_raw(SC64_REG_SR_CMD, cmd);
+    uint32_t sr;
+    uint32_t timeout = 0;
+    do {
+        sr = __pi_read_raw(SC64_REG_SR_CMD);
+        if (++timeout >= SC64_CMD_TIMEOUT) {
+            return false;
+        }
+    } while (sr & SC64_SR_CMD_BUSY);
+    if (res0) {
+        *res0 = __pi_read_raw(SC64_REG_DATA0);
+    }
+    if (res1) {
+        *res1 = __pi_read_raw(SC64_REG_DATA1);
+    }
+    return !(sr & SC64_SR_CMD_ERROR);
+}
+
+// Must be called with the cart locked.
+static bool sc64_detect_locked(void) {
+    __pi_write_raw(SC64_REG_KEY, SC64_KEY_RESET);
+    __pi_write_raw(SC64_REG_KEY, SC64_KEY_UNLOCK_1);
+    __pi_write_raw(SC64_REG_KEY, SC64_KEY_UNLOCK_2);
+    return __pi_read_raw(SC64_REG_IDENTIFIER) == SC64_IDENTIFIER;
+}
+
+static bool sc64_usb_read(uint8_t *buf) {
+    bool ok = false;
+    uint32_t status, len;
+    uint32_t timeout = 0;
+    cart_lock_safe();
+    if (!sc64_cmd(SC64_CMD_USB_READ_STATUS, 0, 0, &status, &len) || (status & SC64_USB_STATUS_BUSY)) {
+        goto done;
+    }
+    len &= 0x00FFFFFF;
+    if (len == 0) {
+        // no data waiting
+        goto done;
+    }
+    // Acknowledge the packet: the SC64 copies it into the staging buffer. The PC side has
+    // to send 16-byte packets, like on the EverDrive; anything past that is dropped.
+    if (!sc64_cmd(SC64_CMD_USB_READ, SC64_USB_BUFFER_PI, len, NULL, NULL)) {
+        goto done;
+    }
+    do {
+        if (++timeout >= SC64_USB_TIMEOUT || !sc64_cmd(SC64_CMD_USB_READ_STATUS, 0, 0, &status, NULL)) {
+            for (int i = 0; i < 16; i++) {
+                buf[i] = TIMEOUT_ERROR[i];
+            }
+            ok = true;
+            goto done;
+        }
+    } while (status & SC64_USB_STATUS_BUSY);
+    for (int i = 0; i < 16; i++) {
+        buf[i] = 0;
+    }
+    pi_read_locked(SC64_USB_BUFFER, buf, len < 16 ? len : 16);
+    ok = true;
+done:
+    cart_unlock();
+    return ok;
+}
+
+static bool sc64_usb_write(uint32_t len, uint8_t *buf) {
+    bool ok = false;
+    uint32_t status, rom_write_enable;
+    uint32_t timeout = 0;
+    cart_lock_safe();
+    if (!sc64_cmd(SC64_CMD_USB_WRITE_STATUS, 0, 0, &status, NULL) || (status & SC64_USB_STATUS_BUSY)) {
+        // previous packet still being sent (or no USB host)
+        goto done;
+    }
+    // The staging buffer lives in ROM space, which is read-only unless writes are enabled.
+    // CONFIG_SET returns the previous value, which is restored right after the copy.
+    if (!sc64_cmd(SC64_CMD_CONFIG_SET, SC64_CFG_ROM_WRITE_ENABLE, 1, NULL, &rom_write_enable)) {
+        goto done;
+    }
+    pi_write_locked(SC64_USB_BUFFER, buf, len);
+    sc64_cmd(SC64_CMD_CONFIG_SET, SC64_CFG_ROM_WRITE_ENABLE, rom_write_enable, NULL, NULL);
+    if (!sc64_cmd(SC64_CMD_USB_WRITE, SC64_USB_BUFFER_PI, (SC64_USB_DATATYPE << 24) | (len & 0x00FFFFFF), NULL, NULL)) {
+        goto done;
+    }
+    do {
+        if (++timeout >= SC64_USB_TIMEOUT || !sc64_cmd(SC64_CMD_USB_WRITE_STATUS, 0, 0, &status, NULL)) {
+            goto done;
+        }
+    } while (status & SC64_USB_STATUS_BUSY);
+    ok = true;
+done:
+    cart_unlock();
+    return ok;
+}
+
 bool everdrive_detect() {
     if (everdrive_detection_state == ED64_DETECTION_UNKNOWN) {
         cart_lock_safe();
@@ -172,12 +314,18 @@ bool everdrive_detect() {
                 // initialize USB
                 reg_wr(REG_SYS_CFG, 0);
                 cart_unlock();
+                usb_cart = USB_CART_EVERDRIVE;
                 everdrive_detection_state = ED64_DETECTION_PRESENT;
                 break;
             default: // EverDrive without USB support or no EverDrive
                 reg_wr(REG_KEY, 0);
+                if (sc64_detect_locked()) {
+                    usb_cart = USB_CART_SC64;
+                    everdrive_detection_state = ED64_DETECTION_PRESENT;
+                } else {
+                    everdrive_detection_state = ED64_DETECTION_NOT_PRESENT;
+                }
                 cart_unlock();
-                everdrive_detection_state = ED64_DETECTION_NOT_PRESENT;
                 break;
         }
     }
@@ -185,6 +333,9 @@ bool everdrive_detect() {
 }
 
 bool everdrive_read(uint8_t *buf) {
+    if (usb_cart == USB_CART_SC64) {
+        return sc64_usb_read(buf);
+    }
     cart_lock_safe();
     uint32_t len = 16; // for simplicity, the protocol is designed so each packet size is the EverDrive's minimum of 16 bytes
     uint32_t usb_cfg = reg_rd(REG_USB_CFG);
@@ -224,6 +375,9 @@ bool everdrive_read(uint8_t *buf) {
 }
 
 bool everdrive_write(uint32_t len, uint8_t *buf) {
+    if (usb_cart == USB_CART_SC64) {
+        return sc64_usb_write(len, buf);
+    }
     cart_lock_safe();
     uint32_t usb_cfg = reg_rd(REG_USB_CFG);
     if (!(usb_cfg & USB_STA_PWR)) {
@@ -309,7 +463,7 @@ void everdrive_update_in_game(bool in_game) {
         uint8_t state_packet[201] = { 0x02 }; // State: In Game
         z64_memcopy(&state_packet[1], &z64_file, 200);
         everdrive_write(201, state_packet);
-        for (uint8_t segment_idx; segment_idx < 10; segment_idx++) {
+        for (uint8_t segment_idx = 0; segment_idx < 10; segment_idx++) {
             uint8_t save_data_packet[502] = { 0x06, segment_idx }; // Save Data Segment
             z64_memcopy(&save_data_packet[2], ((uint8_t*)z64_file_addr) + 200 + segment_idx * 500, 500);
             everdrive_write(502, save_data_packet);
