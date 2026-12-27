@@ -127,13 +127,20 @@ class App:
         self.log_box.grid(row=5, column=0, columnspan=3, sticky='nsew')
         main.rowconfigure(5, weight=1)
 
+        bottom = ttk.Frame(main)
+        bottom.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(5, 0))
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
-        ttk.Label(main, text=hint, foreground='#666666').grid(row=6, column=0, columnspan=3, sticky='w', pady=(5, 0))
+        ttk.Label(bottom, text=hint, foreground='#666666').pack(side='left')
+        self.autostart_var = tk.BooleanVar(value=self.settings.get('autostart', False))
+        ttk.Checkbutton(bottom, text='Start when opened', variable=self.autostart_var,
+                        command=self.save_autostart).pack(side='right')
 
         self.refresh_ports()
         if core.serial is None and os.name != 'posix':
             self.append_log('pyserial is not installed; run: pip install pyserial')
         self.root.after(100, self.drain_events)
+        if self.autostart_var.get() and os.path.isfile(self.rom_var.get().strip()) and self.port_var.get():
+            self.root.after(200, self.toggle)
 
     # ------------------------------------------------------------ helpers
 
@@ -155,7 +162,16 @@ class App:
             return
         self.port_var.set(sc64 or (saved if saved in self.port_box['values'] else '') or (ports[0][0] if ports else ''))
 
+    def save_autostart(self):
+        self.settings['autostart'] = self.autostart_var.get()
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+
     def set_status(self, key, value):
+        if key not in self.status_labels:
+            return
         text, color = STATUS_TEXT.get(value, (value, '#888888'))
         dot, label = self.status_labels[key]
         dot.itemconfigure('dot', fill=color)
@@ -227,6 +243,7 @@ class App:
         if self.bridge:
             self.bridge.stop()
         self.settings['verbose'] = self.verbose_var.get()
+        self.settings['autostart'] = self.autostart_var.get()
         try:
             save_settings(self.settings)
         except OSError:

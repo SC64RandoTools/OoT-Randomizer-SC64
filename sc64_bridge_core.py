@@ -15,6 +15,7 @@ Everything else reads as zero.
 Serial access uses pyserial when available (needed on Windows) and falls back to termios on Linux/macOS.
 """
 import base64
+import collections
 import json
 import os
 import queue
@@ -37,7 +38,9 @@ RECONNECT_INTERVAL = 3.0
 SAVE_REQUEST_INTERVAL = 2.0
 SAVE_REQUEST_AFTER_ITEM = 0.5
 HELLO_INTERVAL = 1.5
-PING_INTERVAL = 5.0
+# The SC64 keeps a packet for the N64 for 1 s and drops it (reporting a 'G' packet) if the N64 has not
+# picked it up by then. A packet without a 'G' after this long has been delivered.
+DELIVERY_TIMEOUT = 1.25
 
 SC64_USB_VID = 0x0403
 SC64_USB_PID = 0x6014
@@ -45,7 +48,6 @@ SC64_USB_PID = 0x6014
 DATATYPE = 0x02            # raw binary, matches SC64_USB_DATATYPE in everdrive.c
 PROTOCOL_VERSION = 1
 HELLO_PACKET = b'cmdt' + bytes(12)
-PING_PACKET = bytes(16)
 RESET_PACKET = bytes([0x01]) + bytes(15)
 REQUEST_SAVE_PACKET = bytes([0x10]) + bytes(15)
 
@@ -305,6 +307,57 @@ class SC64Link:
         return False
 
 
+class RomSender:
+    """Hands packets to the ROM one at a time, so none get lost.
+
+    The SC64 holds a packet for the N64 for 1 s; if the ROM has not picked it up by then (loading
+    screens, pause menu, console off) it drops it and reports a 'G' packet, without saying which
+    packet that was. With only one packet in flight the answer is always clear: the 'G' means
+    "send it again", no 'G' within DELIVERY_TIMEOUT means it arrived.
+
+    Packets queued with a key replace a queued packet with the same key, so periodic packets
+    (handshake, save requests) never pile up while the ROM is not listening.
+    """
+
+    def __init__(self, link):
+        self.link = link
+        self.queue = collections.deque()  # (packet, key)
+        self.in_flight = None
+        self.sent_at = 0.0
+
+    def put(self, packet, key=None):
+        assert len(packet) == 16
+        if key is not None:
+            if self.in_flight is not None and self.in_flight[1] == key:
+                return
+            for i, (_, queued_key) in enumerate(self.queue):
+                if queued_key == key:
+                    self.queue[i] = (packet, key)
+                    return
+        self.queue.append((packet, key))
+
+    def pending(self, key):
+        return (self.in_flight is not None and self.in_flight[1] == key) or any(k == key for _, k in self.queue)
+
+    def flushed(self):
+        """The SC64 dropped the packet in flight: send it again first."""
+        if self.in_flight is not None:
+            self.queue.appendleft(self.in_flight)
+            self.in_flight = None
+
+    def clear(self):
+        self.queue.clear()
+        self.in_flight = None
+
+    def tick(self, now):
+        if self.in_flight is not None and now - self.sent_at >= DELIVERY_TIMEOUT:
+            self.in_flight = None
+        if self.in_flight is None and self.queue:
+            self.in_flight = self.queue.popleft()
+            self.link.send_to_n64(self.in_flight[0])
+            self.sent_at = now
+
+
 # ---------------------------------------------------------------- RAM mirror
 
 class Memory:
@@ -434,6 +487,24 @@ def describe(data):
 
 # ---------------------------------------------------------------- bridge
 
+class BridgeExtension:
+    """Base for add-ons that use the bridge's link to the ROM. Methods run on the bridge thread;
+    send packets with bridge.send_to_rom(). Packet layouts: see ASM/c/everdrive.c."""
+
+    progressive_items = False  # ask the ROM to use MW_PROGRESSIVE_ITEMS_STATE (handshake byte 4)
+
+    def started(self, bridge): pass
+    def tick(self, now): pass
+    def rom_connected(self, hello): pass  # the ROM's 16-byte "OoTR" handshake reply
+    def rom_disconnected(self): pass
+    def file_select(self, name): pass  # 8-byte file name, in the game's character encoding
+    def save_loaded(self, save, first): pass  # complete save context; first is True on file load
+    def item_found(self, key, kind, target_world): pass
+    def item_received(self): pass  # the ROM gave the player an item sent with packet 0x02
+    def rom_packet(self, data): pass  # any other packet
+    def stopped(self): pass
+
+
 class Bridge:
     """Runs the bridge loop in a background thread and reports through two callbacks.
 
@@ -442,9 +513,11 @@ class Bridge:
     and 'poptracker' (off/waiting/connected). Callbacks run on the bridge thread.
     """
 
-    def __init__(self, rom_path, port, on_log=None, on_status=None):
+    def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=()):
         self.rom_path = rom_path
         self.port = port
+        self.extensions = list(extensions)
+        self._sender = None
         self.on_log = on_log or (lambda text, verbose: None)
         self.on_status = on_status or (lambda key, value: None)
         self._stop = threading.Event()
@@ -507,38 +580,45 @@ class Bridge:
             self.log(f'SummerCart64 found on {self.port}; start the ROM on the console')
             self._loop(link, memory, tracker)
         finally:
+            for ext in self.extensions:
+                try:
+                    ext.stopped()
+                except Exception as e:
+                    self.log(f'error while stopping {type(ext).__name__}: {e}')
             tracker.close()
             link.close()
             self.status('sc64', 'disconnected')
 
+    def send_to_rom(self, packet, key=None):
+        """Queues a 16-byte packet for the ROM. Call from the bridge thread (extensions do)."""
+        self._sender.put(packet, key)
+
     def _loop(self, link, memory, tracker):
         state = 'init'
-        last_hello = 0.0
-        last_ping = time.time()
         next_save_request = None
         save_request_unsupported = False
         segments_seen = set()
+        self._sender = sender = RomSender(link)
+        for ext in self.extensions:
+            ext.started(self)
 
         while not self._stop.is_set():
             now = time.time()
             tracker.connect_if_needed()
             tracker.poll()
+            for ext in self.extensions:
+                ext.tick(now)
 
-            if state == 'init' and now - last_hello > HELLO_INTERVAL:
-                link.send_to_n64(HELLO_PACKET)
-                last_hello = now
-            if state == 'mw':
-                if now - last_ping > PING_INTERVAL:
-                    link.send_to_n64(PING_PACKET)
-                    last_ping = now
-                if memory.in_game and not save_request_unsupported:
-                    if next_save_request is None:
-                        next_save_request = now + SAVE_REQUEST_INTERVAL
-                    elif now >= next_save_request:
-                        link.send_to_n64(REQUEST_SAVE_PACKET)
-                        self.debug('requested save')
-                        segments_seen = set()
-                        next_save_request = now + SAVE_REQUEST_INTERVAL
+            if state == 'init':
+                sender.put(HELLO_PACKET, key='hello')
+            elif memory.in_game and not save_request_unsupported:
+                if next_save_request is None:
+                    next_save_request = now + SAVE_REQUEST_INTERVAL
+                elif now >= next_save_request:
+                    sender.put(REQUEST_SAVE_PACKET, key='save')
+                    self.debug('requested save')
+                    segments_seen = set()
+                    next_save_request = now + SAVE_REQUEST_INTERVAL
 
             try:
                 item_id = self._outgoing_items.get_nowait()
@@ -546,11 +626,12 @@ class Bridge:
                 item_id = None
             if item_id is not None:
                 if state == 'mw' and memory.in_game:
-                    link.send_to_n64(bytes([0x02, item_id >> 8, item_id & 0xFF]) + bytes(13))
+                    sender.put(bytes([0x02, item_id >> 8, item_id & 0xFF]) + bytes(13))
                     self.log(f'sent item 0x{item_id:04X} to the console')
                 else:
                     self.log('cannot send an item now: load a file on the console first')
 
+            sender.tick(now)
             frames = link.poll()
             if not frames:
                 time.sleep(0.01)
@@ -564,17 +645,23 @@ class Bridge:
                         continue
                     if data[:4] == b'OoTR':
                         self.log(describe(data))
-                        link.send_to_n64(b'MW' + bytes([PROTOCOL_VERSION, 1, 0]) + bytes(11))
+                        sender.clear()
+                        progressive = int(any(ext.progressive_items for ext in self.extensions))
+                        sender.put(b'MW' + bytes([PROTOCOL_VERSION, 1, progressive]) + bytes(11), key='hello')
                         state = 'mw'
                         self.status('rom', 'connected')
+                        for ext in self.extensions:
+                            ext.rom_connected(data[:16])
                     elif data == RESET_PACKET:
                         if state == 'mw' and memory.in_game and next_save_request is not None:
                             # a ROM without packet 0x10 resets the protocol when it sees one
                             save_request_unsupported = True
                             self.log('this ROM cannot send its save on request; tracking updates on file load only')
                         state = 'init'
-                        last_hello = 0.0
+                        sender.clear()
                         self.status('rom', 'waiting')
+                        for ext in self.extensions:
+                            ext.rom_disconnected()
                     elif data[0] == 0x00:
                         pass  # ping
                     elif data[0] == 0x01 and len(data) == 16:
@@ -583,6 +670,8 @@ class Bridge:
                         memory.clear_save()
                         next_save_request = None
                         self.status('game', 'file select')
+                        for ext in self.extensions:
+                            ext.file_select(bytes(data[1:9]))
                     elif data[0] == 0x02:
                         memory.save[0:200] = data[1:201]
                         segments_seen = {'state'}
@@ -595,11 +684,15 @@ class Bridge:
                         if seg == 9:
                             missing = [x for x in ['state'] + list(range(10)) if x not in segments_seen]
                             self.debug('save received' + (f', MISSING parts: {missing}' if missing else ''))
-                            if not memory.in_game:
+                            first = not memory.in_game
+                            if first:
                                 self.log('file loaded, tracking')
                                 self.status('game', 'in game')
                             memory.in_game = True
                             memory.apply_chests()
+                            if not missing:
+                                for ext in self.extensions:
+                                    ext.save_loaded(bytes(memory.save), first)
                     elif data[0] == 0x03:
                         self.log(describe(data))
                         scene, ltype, flag = data[1], data[2], int.from_bytes(data[5:9], 'big')
@@ -607,14 +700,20 @@ class Bridge:
                             memory.opened_chests.add((scene, flag))
                             memory.apply_chests()
                         next_save_request = time.time() + SAVE_REQUEST_AFTER_ITEM
+                        for ext in self.extensions:
+                            ext.item_found(int.from_bytes(data[1:9], 'big'), int.from_bytes(data[9:11], 'big'), data[11])
                     elif data[0] == 0x04:
                         self.log('the console gave the received item to the player')
                         next_save_request = time.time() + SAVE_REQUEST_AFTER_ITEM
+                        for ext in self.extensions:
+                            ext.item_received()
                     else:
                         self.debug(describe(data))
+                        for ext in self.extensions:
+                            ext.rom_packet(bytes(data))
                 elif kind == 'PKT' and pid == 'G':
-                    if state == 'mw':
-                        self.log('the console did not pick up a packet within 1 s')
+                    self.debug('the console did not pick up a packet within 1 s, sending it again')
+                    sender.flushed()
                 elif kind == 'ERR':
                     self.log(f'SC64 refused command {pid!r}: {payload.hex()}')
                 elif kind == 'PKT':
