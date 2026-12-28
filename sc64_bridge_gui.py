@@ -133,12 +133,15 @@ class App:
 
         tracker_opts = ttk.Frame(main)
         tracker_opts.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(5, 0))
-        ttk.Label(tracker_opts, text='Tracker (needs the spoiler log next to the ROM):').pack(side='left')
+        ttk.Label(tracker_opts, text='Tracker:').pack(side='left')
         self.hide_excluded_var = tk.BooleanVar(value=self.settings.get('hide_excluded', True))
         ttk.Checkbutton(tracker_opts, text='Hide excluded checks', variable=self.hide_excluded_var,
                         command=self.save_hide_options).pack(side='left', padx=(10, 0))
         self.hide_junk_var = tk.BooleanVar(value=self.settings.get('hide_junk', False))
         ttk.Checkbutton(tracker_opts, text='Hide checks holding junk (spoils the seed)', variable=self.hide_junk_var,
+                        command=self.save_hide_options).pack(side='left', padx=(10, 0))
+        self.hide_barren_var = tk.BooleanVar(value=self.settings.get('hide_barren', False))
+        ttk.Checkbutton(tracker_opts, text='Hide barren regions', variable=self.hide_barren_var,
                         command=self.save_hide_options).pack(side='left', padx=(10, 0))
 
         spoiler_row = ttk.Frame(main)
@@ -252,12 +255,13 @@ class App:
     def save_hide_options(self):
         self.settings['hide_excluded'] = self.hide_excluded_var.get()
         self.settings['hide_junk'] = self.hide_junk_var.get()
+        self.settings['hide_barren'] = self.hide_barren_var.get()
         try:
             save_settings(self.settings)
         except OSError:
             pass
         if self.bridge and self.bridge.running():
-            self.bridge.set_hiding(self.hide_excluded_var.get(), self.hide_junk_var.get())
+            self.bridge.set_hiding(self.hide_excluded_var.get(), self.hide_junk_var.get(), self.hide_barren_var.get())
 
     def set_status(self, key, value):
         if key not in self.status_labels:
@@ -310,7 +314,7 @@ class App:
             on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
             on_status=lambda key, value: self.events.put(('status', key, value)),
             hide_excluded=self.hide_excluded_var.get(), hide_junk=self.hide_junk_var.get(),
-            spoiler_path=self.spoiler_var.get() or None)
+            spoiler_path=self.spoiler_var.get() or None, hide_barren=self.hide_barren_var.get())
         self.bridge.start()
         self.start_button.configure(text='Stop')
 

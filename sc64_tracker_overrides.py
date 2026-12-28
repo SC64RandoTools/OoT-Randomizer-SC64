@@ -1,10 +1,11 @@
 """Hides uninteresting checks in the PopTracker OoTR pack, live, using the seed's spoiler log.
 
-Two kinds of checks can be hidden:
+Three kinds of checks can be hidden:
   - excluded ones ("disabled_locations"), unless they still hold a song (songs are shuffled among song
     locations only, so an excluded song location can hold one);
   - junk ones: those holding what the randomizer itself counts as junk (rupees, ammo, recovery hearts,
-    ice traps). This uses the spoiler, so what is left in the tracker gives the seed away.
+    ice traps). This uses the spoiler, so what is left in the tracker gives the seed away;
+  - every check in a barren region (the spoiler's ":barren_regions": nothing there is needed to win).
 
 How: install() writes, once per pack version, copies of the pack's location files into PopTracker's
 user-override folder in which every section is only visible if the Lua function sc64_shown() says so,
@@ -115,7 +116,21 @@ def _item(entry):
     return entry.get('item') if isinstance(entry, dict) else entry
 
 
-def checks_to_hide(spoiler, player=1, excluded=True, junk=False):
+def _area_key(name):
+    return name.lower().removeprefix('the ').removesuffix(' mq')
+
+
+def location_area(name):
+    """The area a location is in, from the randomizer's LocationList (as barren regions name them)."""
+    try:
+        import LocationList
+    except ImportError:
+        return None
+    entry = LocationList.location_table.get(name)
+    return entry[5][0] if entry and entry[5] else None
+
+
+def checks_to_hide(spoiler, player=1, excluded=True, junk=False, barren=False):
     """(hide, keep): location names to hide, and excluded ones kept because they hold a song."""
     locations = spoiler.get('locations', {})
     settings = spoiler.get('settings', {})
@@ -133,6 +148,15 @@ def checks_to_hide(spoiler, player=1, excluded=True, junk=False):
     if junk:
         hide += [name for name, entry in locations.items()
                  if name not in hide and _item(entry) in JUNK]
+    if barren:
+        regions = spoiler.get(':barren_regions') or []
+        if isinstance(regions, dict):  # multiworld: one list per world
+            regions = regions.get(f'World {player}') or []
+        empty = {_area_key(r) for r in regions}
+        for name in locations:
+            area = location_area(name)
+            if name not in hide and area and _area_key(area) in empty:
+                hide.append(name)
     return hide, keep
 
 
@@ -521,9 +545,9 @@ def empty_block():
     return VISIBILITY_MAGIC + bytes(2)
 
 
-def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, log=print):
+def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, barren=False, log=print):
     """{section id: (checks hidden, whole section hidden, chest flag mask)} for a spoiler log."""
-    hide, keep = checks_to_hide(spoiler, player, excluded, junk)
+    hide, keep = checks_to_hide(spoiler, player, excluded, junk, barren)
     if keep:
         log('excluded but holding a song, so still shown: ' + ', '.join(keep))
     files = _load_locations(pack, log)
@@ -573,17 +597,18 @@ def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, log=prin
     for sid, n in counts.items():
         total = sections[sid].get('item_count', 1)
         result[sid] = (min(n, total), n >= total, masks.get(sid, 0))
-    what = ' and '.join(w for w, on in (('excluded', excluded), ('junk', junk)) if on)
-    log(f'hiding {sum(counts.values())} {what} checks in the tracker'
+    what = ', '.join(w for w, on in (('excluded', excluded), ('junk', junk), ('in barren regions', barren)) if on)
+    log(f'hiding {sum(counts.values())} checks in the tracker ({what})'
         + (f'; still shown (a boss, or not in the pack): {", ".join(missing)}' if missing else ''))
     return result
 
 
-def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None):
+def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None,
+                     barren=False):
     """The memory block for the Lua script: which sections to hide for the seed of rom_path.
     spoiler_file: a spoiler log chosen by hand (else the one next to the ROM); file_hash: the 5 file
     select icons of the seed (payload_identity), to refuse a spoiler log of another seed."""
-    if not (excluded or junk):
+    if not (excluded or junk or barren):
         return empty_block()
     spoiler = None
     if spoiler_file:
@@ -601,7 +626,7 @@ def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, s
     pack = find_pack()
     if pack is None:
         return empty_block()
-    sections = hidden_sections(spoiler, pack, player, excluded, junk, log)
+    sections = hidden_sections(spoiler, pack, player, excluded, junk, barren, log)
     entries = sorted(sections.items())
     room = (VISIBILITY_SIZE - 6) // 8
     if len(entries) > room:
@@ -621,7 +646,8 @@ if __name__ == '__main__':
     elif '--install' in sys.argv:
         install()
     elif len(args) in (1, 2):
-        block = visibility_block(args[0], junk='--junk' in sys.argv, spoiler_file=args[1] if len(args) == 2 else None)
+        block = visibility_block(args[0], junk='--junk' in sys.argv, barren='--barren' in sys.argv,
+                                 spoiler_file=args[1] if len(args) == 2 else None)
         print(f'{len(block)} bytes')
     else:
-        sys.exit(f'usage: {sys.argv[0]} --install | --clear | ROM.z64 [SPOILER.json] [--junk]')
+        sys.exit(f'usage: {sys.argv[0]} --install | --clear | ROM.z64 [SPOILER.json] [--junk] [--barren]')

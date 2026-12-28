@@ -555,10 +555,11 @@ class Bridge:
     """
 
     def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=(), hide_excluded=False, hide_junk=False,
-                 spoiler_path=None):
+                 spoiler_path=None, hide_barren=False):
         self.rom_path = rom_path
         self.hide_excluded = hide_excluded
         self.hide_junk = hide_junk
+        self.hide_barren = hide_barren
         self.spoiler_path = spoiler_path or None
         self._memory = None
         self._overrides_lock = threading.Lock()
@@ -662,9 +663,9 @@ class Bridge:
         if self._memory is not None:
             self._update_overrides(self._memory)
 
-    def set_hiding(self, excluded, junk):
+    def set_hiding(self, excluded, junk, barren=False):
         """Changes which checks the tracker hides, at once. Thread-safe."""
-        self.hide_excluded, self.hide_junk = excluded, junk
+        self.hide_excluded, self.hide_junk, self.hide_barren = excluded, junk, barren
         if self._memory is not None:
             self._update_overrides(self._memory)
 
@@ -674,12 +675,12 @@ class Bridge:
         that let it hide checks are there."""
         with self._overrides_lock:
             try:
-                if install and (self.hide_excluded or self.hide_junk):
+                if install and (self.hide_excluded or self.hide_junk or self.hide_barren):
                     sc64_tracker_overrides.install(log=self.log)
                 player, file_hash = payload_identity(memory.payload)
                 memory.extra[sc64_tracker_overrides.VISIBILITY_ADDRESS] = sc64_tracker_overrides.visibility_block(
                     self.rom_path, player or 1, excluded=self.hide_excluded, junk=self.hide_junk, log=self.log,
-                    spoiler_file=self.spoiler_path, file_hash=file_hash)
+                    spoiler_file=self.spoiler_path, file_hash=file_hash, barren=self.hide_barren)
             except OSError as e:
                 self.log(f'cannot write the PopTracker overrides: {e}')
 
