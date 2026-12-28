@@ -141,8 +141,20 @@ class App:
         ttk.Checkbutton(tracker_opts, text='Hide checks holding junk (spoils the seed)', variable=self.hide_junk_var,
                         command=self.save_hide_options).pack(side='left', padx=(10, 0))
 
+        spoiler_row = ttk.Frame(main)
+        spoiler_row.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(2, 0))
+        spoiler_row.columnconfigure(1, weight=1)
+        ttk.Label(spoiler_row, text='Spoiler log:').grid(row=0, column=0, sticky='w')
+        self.spoiler_var = tk.StringVar(value=self.settings.get('spoiler', ''))
+        self.spoiler_label = ttk.Label(spoiler_row, foreground='#666666')
+        self.spoiler_label.grid(row=0, column=1, sticky='ew', padx=5)
+        ttk.Button(spoiler_row, text='Browse...', command=self.browse_spoiler).grid(row=0, column=2)
+        ttk.Button(spoiler_row, text='Next to ROM', command=lambda: self.set_spoiler('')).grid(
+            row=0, column=3, padx=(5, 0))
+        self.show_spoiler()
+
         bottom = ttk.Frame(main)
-        bottom.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(5, 0))
+        bottom.grid(row=8, column=0, columnspan=3, sticky='ew', pady=(5, 0))
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
         ttk.Label(bottom, text=hint, foreground='#666666').pack(side='left')
         self.autostart_var = tk.BooleanVar(value=self.settings.get('autostart', False))
@@ -211,6 +223,32 @@ class App:
         except OSError:
             pass
 
+    def show_spoiler(self):
+        path = self.spoiler_var.get()
+        self.spoiler_label.configure(text=path if path else 'the one next to the ROM (same name + _Spoiler.json)')
+
+    def browse_spoiler(self):
+        start = os.path.dirname(self.spoiler_var.get() or self.rom_var.get()) or os.path.expanduser('~')
+        path = filedialog.askopenfilename(
+            title='Spoiler log of the seed (e.g. one someone sent you)', initialdir=start,
+            filetypes=[('Spoiler log', '*_Spoiler.json *.json'), ('All files', '*')])
+        if path:
+            self.set_spoiler(path)
+
+    def set_spoiler(self, path):
+        """Uses a spoiler log from anywhere ('' = the one next to the ROM); applies it at once if running."""
+        self.spoiler_var.set(path)
+        self.show_spoiler()
+        self.settings['spoiler'] = path
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+        if self.bridge and self.bridge.running():
+            self.bridge.set_spoiler(path or None)
+        elif path:
+            self.append_log(f'spoiler log {os.path.basename(path)} is used when you press Start')
+
     def save_hide_options(self):
         self.settings['hide_excluded'] = self.hide_excluded_var.get()
         self.settings['hide_junk'] = self.hide_junk_var.get()
@@ -271,7 +309,8 @@ class App:
             rom, port,
             on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
             on_status=lambda key, value: self.events.put(('status', key, value)),
-            hide_excluded=self.hide_excluded_var.get(), hide_junk=self.hide_junk_var.get())
+            hide_excluded=self.hide_excluded_var.get(), hide_junk=self.hide_junk_var.get(),
+            spoiler_path=self.spoiler_var.get() or None)
         self.bridge.start()
         self.start_button.configure(text='Stop')
 

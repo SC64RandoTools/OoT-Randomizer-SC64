@@ -38,6 +38,14 @@ SONGS = {
     'Minuet of Forest', 'Bolero of Fire', 'Serenade of Water', 'Requiem of Spirit',
     'Nocturne of Shadow', 'Prelude of Light',
 }
+# The file select icons, by index (Spoiler.HASH_ICONS): the spoiler log names them, the ROM numbers them.
+HASH_ICONS = [
+    'Deku Stick', 'Deku Nut', 'Bow', 'Slingshot', 'Fairy Ocarina', 'Bombchu', 'Longshot', 'Boomerang',
+    'Lens of Truth', 'Beans', 'Megaton Hammer', 'Bottled Fish', 'Bottled Milk', 'Mask of Truth', 'SOLD OUT',
+    'Cucco', 'Mushroom', 'Saw', 'Frog', 'Master Sword', 'Mirror Shield', 'Kokiri Tunic', 'Hover Boots',
+    'Silver Gauntlets', 'Gold Scale', 'Stone of Agony', 'Skull Token', 'Heart Container', 'Boss Key',
+    'Compass', 'Map', 'Big Magic',
+]
 # What the randomizer counts as junk (ItemPool.remove_junk_items, plus the single rupee).
 JUNK = {
     'Arrows (5)', 'Arrows (10)', 'Arrows (30)', 'Bombs (5)', 'Bombs (10)', 'Bombs (20)',
@@ -63,39 +71,61 @@ def override_dir():
 # ------------------------------------------------------------------ spoiler log
 
 def spoiler_path(rom_path):
-    """OoT_X_Y.z64 -> OoT_X_Y_Spoiler.json; multiworld ROMs (OoT_X_Y_P2.z64) share one log."""
+    """OoT_X_Y.z64 -> OoT_X_Y_Spoiler.json; multiworld ROMs (OoT_X_Y_W2P1.z64, OoT_X_Y_P1.z64) share
+    one log (OoT_X_Y_W2_Spoiler.json, OoT_X_Y_Spoiler.json)."""
     base = os.path.splitext(rom_path)[0]
-    for candidate in (base, re.sub(r'_P\d+$', '', base)):
+    for candidate in (base, re.sub(r'(_W\d+)P\d+$', r'\1', base), re.sub(r'_P\d+$', '', base)):
         path = candidate + '_Spoiler.json'
         if os.path.isfile(path):
             return path
     return None
 
 
-def _own_item(entry, player):
-    """Item name at a location, or None if it is for another player (multiworld)."""
-    if isinstance(entry, dict):
-        if entry.get('player', player) != player:
+def _load_spoiler(path, file_hash, log):
+    """The spoiler log at path, or None (and why, in the log) if unreadable or for another seed."""
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            spoiler = json.load(f)
+    except (OSError, ValueError) as e:
+        log(f'cannot read {os.path.basename(path)}: {e}')
+        return None
+    if not isinstance(spoiler, dict) or 'locations' not in spoiler:
+        log(f'{os.path.basename(path)} is not a spoiler log')
+        return None
+    if file_hash is not None:
+        icons = [HASH_ICONS[i] if i < len(HASH_ICONS) else '?' for i in file_hash]
+        if spoiler.get('file_hash') != icons:
+            log(f'{os.path.basename(path)} is for another seed (its file select icons: '
+                f'{", ".join(spoiler.get("file_hash") or [])}; this ROM: {", ".join(icons)})')
             return None
-        return entry.get('item')
-    return entry
+    log(f'spoiler log: {os.path.basename(path)}')
+    return spoiler
+
+
+def _item(entry):
+    """Item name at a location. In a multiworld it may be for another player: junk is junk for anyone,
+    and a song stays worth fetching whoever gets it."""
+    return entry.get('item') if isinstance(entry, dict) else entry
 
 
 def checks_to_hide(spoiler, player=1, excluded=True, junk=False):
     """(hide, keep): location names to hide, and excluded ones kept because they hold a song."""
     locations = spoiler.get('locations', {})
-    if f'World {player}' in locations:
+    settings = spoiler.get('settings', {})
+    if f'World {player}' in locations:  # multiworld: one entry per world
         locations = locations[f'World {player}']
+    if f'World {player}' in settings:
+        settings = settings[f'World {player}']
     hide, keep = [], []
     if excluded:
-        for name in spoiler.get('settings', {}).get('disabled_locations') or []:
-            if _own_item(locations.get(name), player) in SONGS:
+        for name in settings.get('disabled_locations') or []:
+            if _item(locations.get(name)) in SONGS:
                 keep.append(name)
             else:
                 hide.append(name)
     if junk:
         hide += [name for name, entry in locations.items()
-                 if name not in hide and _own_item(entry, player) in JUNK]
+                 if name not in hide and _item(entry) in JUNK]
     return hide, keep
 
 
@@ -230,7 +260,8 @@ def _hide(node):
 
 
 class Locations:
-    """One of the pack's location files, with an index of its locations and sections by name."""
+    """One of the pack's location files, with an index of its locations and sections by name.
+    Names are compared ignoring case, as PopTracker does ("@DMT Chest/Blast Wall" is "Blast wall")."""
 
     def __init__(self, tree):
         self.tree = tree
@@ -241,13 +272,14 @@ class Locations:
 
         def walk(nodes):
             for loc in nodes:
-                lname = loc.get('name')
+                lname = (loc.get('name') or '').lower()
                 self.locations.setdefault(lname, loc)
                 for sec in loc.get('sections', []):
-                    key = (lname, sec.get('name'))
+                    sname = (sec.get('name') or '').lower()
+                    key = (lname, sname)
                     self.sections.setdefault(key, sec)
-                    self.by_name.setdefault(sec.get('name'), key)
-                    self.by_name.setdefault(f'{lname} {sec.get("name")}', key)
+                    self.by_name.setdefault(sname, key)
+                    self.by_name.setdefault(f'{lname} {sname}', key)
                 walk(loc.get('children', []))
 
         walk(tree)
@@ -268,11 +300,11 @@ class Locations:
     def take_location(self, name):
         """Takes out a check the pack names as a location: its first section is the check itself
         ("LW Skull Kid" also has "Sell Skull Mask", which is another check)."""
-        loc = self.locations[name]
+        loc = self.locations[name.lower()]
         sections = loc.get('sections', [])
         if not sections:
             return False
-        if not self.take_one((name, sections[0].get('name'))):
+        if not self.take_one((name.lower(), (sections[0].get('name') or '').lower())):
             return False
         if len(sections) == 1 and sections[0].get('visibility_rules') == [HIDDEN_RULE]:
             _hide(loc)
@@ -306,8 +338,10 @@ def clear():
     return removed
 
 
-def apply(rom_path, player=1, excluded=True, junk=False, log=print):
+def apply(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None):
     """Writes the overrides for the seed of rom_path, or clears them if nothing is to be hidden.
+    spoiler_file: a spoiler log chosen by hand (else the one next to the ROM); file_hash: the 5 file
+    select icons of the seed (payload_identity), to refuse a spoiler log of another seed.
     Returns True if the overrides changed, so PopTracker has to reload the pack."""
     folder = override_dir()
     before = {name: _read(os.path.join(folder, name)) for name in _generated_files(folder)}
@@ -321,18 +355,21 @@ def apply(rom_path, player=1, excluded=True, junk=False, log=print):
     if not (excluded or junk):
         clear()
         return done({})
-    spoiler_file = spoiler_path(rom_path)
-    if not spoiler_file:
+    spoiler = None
+    if spoiler_file:
+        spoiler = _load_spoiler(spoiler_file, file_hash, log)
+        if spoiler is None:
+            log('using the spoiler log next to the ROM instead, if there is one')
+    if spoiler is None:
+        auto = spoiler_path(rom_path)
+        if auto:
+            spoiler = _load_spoiler(auto, file_hash, log)
+        else:
+            log('no spoiler log next to the ROM (choose one in the window): the tracker shows all checks')
+    if spoiler is None:
         clear()
-        log('no spoiler log next to the ROM: the tracker shows all checks')
         return done({})
-    try:
-        with open(spoiler_file, encoding='utf-8-sig') as f:
-            hide, keep = checks_to_hide(json.load(f), player, excluded, junk)
-    except (OSError, ValueError) as e:
-        clear()
-        log(f'cannot read {os.path.basename(spoiler_file)}: {e}')
-        return done({})
+    hide, keep = checks_to_hide(spoiler, player, excluded, junk)
     if keep:
         log('excluded but holding a song, so still shown: ' + ', '.join(keep))
     if not hide:
@@ -361,18 +398,19 @@ def apply(rom_path, player=1, excluded=True, junk=False, log=print):
 
     hidden, missing = 0, []
     for check in hide:
-        name = ALIASES.get(check, check)
+        name = ALIASES.get(check, check).lower()
         hit = False
         flag = chest_flag(check)
         if flag in table:
             # an auto-tracked chest: its section is the one the chest table names
             line, lname, sname = table[flag]
+            key = (lname.lower(), sname.lower())
             for locs in files.values():
-                if (lname, sname) in locs.sections:
-                    hit = locs.take_one((lname, sname)) or hit
+                if key in locs.sections:
+                    hit = locs.take_one(key) or hit
             if hit:
                 dropped.setdefault(line, set()).add(flag[1])
-        else:
+        if not hit:  # not auto-tracked, or the table names a section the pack no longer has
             for locs in files.values():
                 if name in locs.locations:
                     hit = locs.take_location(name) or hit
@@ -427,7 +465,7 @@ if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     if '--clear' in sys.argv:
         print(f'removed {clear()} files')
-    elif len(args) == 1:
-        apply(args[0], junk='--junk' in sys.argv)
+    elif len(args) in (1, 2):
+        apply(args[0], junk='--junk' in sys.argv, spoiler_file=args[1] if len(args) == 2 else None)
     else:
-        sys.exit(f'usage: {sys.argv[0]} ROM.z64 [--junk] | --clear')
+        sys.exit(f'usage: {sys.argv[0]} ROM.z64 [SPOILER.json] [--junk] | --clear')

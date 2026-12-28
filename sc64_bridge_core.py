@@ -552,10 +552,14 @@ class Bridge:
     and 'poptracker' (off/waiting/connected). Callbacks run on the bridge thread.
     """
 
-    def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=(), hide_excluded=False, hide_junk=False):
+    def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=(), hide_excluded=False, hide_junk=False,
+                 spoiler_path=None):
         self.rom_path = rom_path
         self.hide_excluded = hide_excluded
         self.hide_junk = hide_junk
+        self.spoiler_path = spoiler_path or None
+        self._memory = None
+        self._overrides_lock = threading.Lock()
         self.port = port
         self.extensions = list(extensions)
         self._sender = None
@@ -606,7 +610,7 @@ class Bridge:
             self.status('game', 'none')
 
     def run(self):
-        memory = Memory(load_payload(self.rom_path))
+        memory = self._memory = Memory(load_payload(self.rom_path))
         self.log(f'loaded randomizer data from {os.path.basename(self.rom_path)}')
         self._update_overrides(memory)
         tracker = PopTrackerClient(memory, self)
@@ -650,17 +654,25 @@ class Bridge:
         self.status('rom_file', path)
         self._update_overrides(memory)
 
+    def set_spoiler(self, path):
+        """Uses another spoiler log (None: the one next to the ROM) and updates the tracker. Thread-safe."""
+        self.spoiler_path = path or None
+        if self._memory is not None:
+            self._update_overrides(self._memory)
+
     def _update_overrides(self, memory):
         """Hides excluded and/or junk checks in the PopTracker pack (sc64_tracker_overrides.py)."""
-        try:
-            if self.hide_excluded or self.hide_junk:
-                player = payload_identity(memory.payload)[0] or 1
-                sc64_tracker_overrides.apply(self.rom_path, player, excluded=self.hide_excluded,
-                                             junk=self.hide_junk, log=self.log)
-            elif sc64_tracker_overrides.clear():
-                self.log('all checks are shown again; reload the pack in PopTracker')
-        except OSError as e:
-            self.log(f'cannot write the PopTracker overrides: {e}')
+        with self._overrides_lock:
+            try:
+                if self.hide_excluded or self.hide_junk:
+                    player, file_hash = payload_identity(memory.payload)
+                    sc64_tracker_overrides.apply(self.rom_path, player or 1, excluded=self.hide_excluded,
+                                                 junk=self.hide_junk, log=self.log,
+                                                 spoiler_file=self.spoiler_path, file_hash=file_hash)
+                elif sc64_tracker_overrides.clear():
+                    self.log('all checks are shown again; reload the pack in PopTracker')
+            except OSError as e:
+                self.log(f'cannot write the PopTracker overrides: {e}')
 
     def send_to_rom(self, packet, key=None):
         """Queues a 16-byte packet for the ROM. Call from the bridge thread (extensions do)."""
