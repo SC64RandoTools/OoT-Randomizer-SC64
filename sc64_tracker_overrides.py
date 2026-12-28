@@ -364,6 +364,7 @@ def _lua_string(text):
 
 LUA_SCRIPT = r'''-- Written by the SC64 PopTracker bridge (sc64_tracker_overrides.py) from the pack; do not edit.
 -- Hides the checks the bridge names in the memory block at SC64_ADDR (see visibility_block()).
+-- Also switches the map to Link's age when it changes.
 
 SC64_ADDR = 0x%(addr)08X
 SC64_LEN = 0x%(size)X
@@ -441,6 +442,22 @@ if updateCheckFromDataAndFlags then
 end
 
 ScriptHost:AddMemoryWatch("SC64 bridge: hidden checks", SC64_ADDR, SC64_LEN, read_block)
+
+-- Shows the map for Link's age whenever it changes (the pack itself never switches tabs).
+-- Save context: linkAge is an s32 at 0x8011A5D4 (0 = adult, 1 = child); "ZELDAZ" at 0x8011A5EC
+-- marks a loaded file, so the all-zero memory before that does not count as adult.
+local last_age = nil
+local function update_age(segment)
+  local valid = segment:ReadUInt8(0x8011A5EC) == 0x5A and segment:ReadUInt8(0x8011A5ED) == 0x45
+    and segment:ReadUInt8(0x8011A5F1) == 0x5A
+  if not valid then return end
+  local age = segment:ReadUInt8(0x8011A5D7)
+  if age ~= last_age then
+    last_age = age
+    if Tracker.UiHint then Tracker:UiHint("ActivateTab", age == 0 and "Adult" or "Child") end
+  end
+end
+ScriptHost:AddMemoryWatch("SC64 bridge: Link's age", 0x8011A5D4, 0x1E, update_age)
 
 SC64_SECTIONS = {
 %(sections)s
