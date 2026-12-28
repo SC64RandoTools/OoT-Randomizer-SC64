@@ -135,6 +135,9 @@ class App:
         bottom.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(5, 0))
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
         ttk.Label(bottom, text=hint, foreground='#666666').pack(side='left')
+        self.hide_excluded_var = tk.BooleanVar(value=self.settings.get('hide_excluded', True))
+        ttk.Checkbutton(bottom, text='Hide excluded checks', variable=self.hide_excluded_var,
+                        command=self.save_hide_excluded).pack(side='right', padx=(10, 0))
         self.autostart_var = tk.BooleanVar(value=self.settings.get('autostart', False))
         ttk.Checkbutton(bottom, text='Start when opened', variable=self.autostart_var,
                         command=self.save_autostart).pack(side='right')
@@ -201,6 +204,15 @@ class App:
         except OSError:
             pass
 
+    def save_hide_excluded(self):
+        self.settings['hide_excluded'] = self.hide_excluded_var.get()
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+        if self.bridge and self.bridge.running():
+            self.append_log('takes effect the next time you press Start')
+
     def set_status(self, key, value):
         if key not in self.status_labels:
             return
@@ -250,7 +262,8 @@ class App:
         self.bridge = core.Bridge(
             rom, port,
             on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
-            on_status=lambda key, value: self.events.put(('status', key, value)))
+            on_status=lambda key, value: self.events.put(('status', key, value)),
+            hide_excluded=self.hide_excluded_var.get())
         self.bridge.start()
         self.start_button.configure(text='Stop')
 
