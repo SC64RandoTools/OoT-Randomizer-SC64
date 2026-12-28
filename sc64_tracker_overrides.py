@@ -263,7 +263,8 @@ def parse_chest_table(text):
 
 class Locations:
     """One of the pack's location files, with an index of its locations and sections by name.
-    Names are compared ignoring case, as PopTracker does ("@DMT Chest/Blast Wall" is "Blast wall")."""
+    Names are compared ignoring case: the pack's chest table does not always match its location files
+    ("@DMT Chest/Blast Wall" is "Blast wall"), and PopTracker itself then finds no section."""
 
     def __init__(self, tree):
         self.tree = tree
