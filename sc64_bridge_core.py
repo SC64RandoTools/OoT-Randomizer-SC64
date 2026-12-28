@@ -405,6 +405,7 @@ class Memory:
         self.save = bytearray(SAVE_CONTEXT_SIZE)
         self.in_game = False
         self.opened_chests = set()   # (scene, flag) from item-sent packets this session
+        self.extra = {}              # address -> bytes served besides the game (the tracker's hidden checks)
 
     def clear_save(self):
         self.save = bytearray(SAVE_CONTEXT_SIZE)
@@ -419,7 +420,8 @@ class Memory:
 
     def read(self, address, length):
         out = bytearray(length)
-        for base, data in ((SAVE_CONTEXT, self.save if self.in_game else None), (PAYLOAD_RAM, self.payload)):
+        blocks = [(SAVE_CONTEXT, self.save if self.in_game else None), (PAYLOAD_RAM, self.payload)]
+        for base, data in blocks + list(self.extra.items()):
             if data is None:
                 continue
             start = max(address, base)
@@ -612,7 +614,7 @@ class Bridge:
     def run(self):
         memory = self._memory = Memory(load_payload(self.rom_path))
         self.log(f'loaded randomizer data from {os.path.basename(self.rom_path)}')
-        self._update_overrides(memory)
+        self._update_overrides(memory, install=True)
         tracker = PopTrackerClient(memory, self)
         self.status('poptracker', 'waiting')
 
@@ -660,17 +662,24 @@ class Bridge:
         if self._memory is not None:
             self._update_overrides(self._memory)
 
-    def _update_overrides(self, memory):
-        """Hides excluded and/or junk checks in the PopTracker pack (sc64_tracker_overrides.py)."""
+    def set_hiding(self, excluded, junk):
+        """Changes which checks the tracker hides, at once. Thread-safe."""
+        self.hide_excluded, self.hide_junk = excluded, junk
+        if self._memory is not None:
+            self._update_overrides(self._memory)
+
+    def _update_overrides(self, memory, install=False):
+        """Tells the PopTracker pack which checks to hide (sc64_tracker_overrides.py): through a memory
+        block its Lua script watches, so it changes live. install: first make sure the pack's overrides
+        that let it hide checks are there."""
         with self._overrides_lock:
             try:
-                if self.hide_excluded or self.hide_junk:
-                    player, file_hash = payload_identity(memory.payload)
-                    sc64_tracker_overrides.apply(self.rom_path, player or 1, excluded=self.hide_excluded,
-                                                 junk=self.hide_junk, log=self.log,
-                                                 spoiler_file=self.spoiler_path, file_hash=file_hash)
-                elif sc64_tracker_overrides.clear():
-                    self.log('all checks are shown again; reload the pack in PopTracker')
+                if install and (self.hide_excluded or self.hide_junk):
+                    sc64_tracker_overrides.install(log=self.log)
+                player, file_hash = payload_identity(memory.payload)
+                memory.extra[sc64_tracker_overrides.VISIBILITY_ADDRESS] = sc64_tracker_overrides.visibility_block(
+                    self.rom_path, player or 1, excluded=self.hide_excluded, junk=self.hide_junk, log=self.log,
+                    spoiler_file=self.spoiler_path, file_hash=file_hash)
             except OSError as e:
                 self.log(f'cannot write the PopTracker overrides: {e}')
 

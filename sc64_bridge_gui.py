@@ -257,7 +257,7 @@ class App:
         except OSError:
             pass
         if self.bridge and self.bridge.running():
-            self.append_log('takes effect the next time you press Start')
+            self.bridge.set_hiding(self.hide_excluded_var.get(), self.hide_junk_var.get())
 
     def set_status(self, key, value):
         if key not in self.status_labels:

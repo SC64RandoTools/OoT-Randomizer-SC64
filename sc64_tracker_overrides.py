@@ -1,4 +1,4 @@
-"""Hides uninteresting checks in the PopTracker OoTR pack, using the seed's spoiler log.
+"""Hides uninteresting checks in the PopTracker OoTR pack, live, using the seed's spoiler log.
 
 Two kinds of checks can be hidden:
   - excluded ones ("disabled_locations"), unless they still hold a song (songs are shuffled among song
@@ -6,19 +6,22 @@ Two kinds of checks can be hidden:
   - junk ones: those holding what the randomizer itself counts as junk (rupees, ammo, recovery hearts,
     ice traps). This uses the spoiler, so what is left in the tracker gives the seed away.
 
-The ROM knows neither, but the spoiler log next to it does. From it this module writes copies of the
-pack's location files (and of its auto-tracking chest table), with those checks taken out, into
-PopTracker's user-override folder. PopTracker reads overrides when it loads the pack, so reload the pack
-afterwards. The copies are made from the pack itself every time, so a pack update leaves nothing stale.
+How: install() writes, once per pack version, copies of the pack's location files into PopTracker's
+user-override folder in which every section is only visible if the Lua function sc64_shown() says so,
+plus a Lua script (scripts/sc64_bridge.lua, loaded from a copy of the pack's init.lua). The script
+watches a memory block the bridge serves next to the game's RAM (VISIBILITY_ADDRESS) and gets from it
+which sections to hide; visibility_block() builds that block. So a new seed, another spoiler log or a
+changed checkbox shows in the tracker at once; only install() needs the pack reloaded, once.
 
 The pack groups some checks into one section ("KF Midos Chests": 4 chests). If only some of a group are
-hidden, the section's count goes down instead, and the chest table stops counting the hidden chests'
-flags, so the group still clears when the other chests are opened.
+hidden, the script lowers the section's count instead, and tells the pack's chest auto-tracking to count
+the hidden chests as opened, so the group still clears when the other chests are opened.
 """
 import io
 import json
 import os
 import re
+import struct
 import zipfile
 
 PACK_UID = 'ootrando_overworldmap_hamsda_coavins'
@@ -29,9 +32,13 @@ LOCATION_FILES = (
     'locations/dungeons_entrance.json',
 )
 CHEST_TABLE = 'scripts/autotracking/auto_checks_table.lua'
+INIT_SCRIPT = 'scripts/init.lua'
+BRIDGE_SCRIPT = 'scripts/sc64_bridge.lua'
 MARKER = '.sc64-bridge-generated'
-# An item code no pack defines: a rule asking for it is never met, so the section is never shown.
-HIDDEN_RULE = 'sc64_bridge_excluded'
+# Where the bridge serves the block (as PopTracker asks for it: RAM address - 0x80000000), and its size.
+VISIBILITY_ADDRESS = 0x00800000
+VISIBILITY_SIZE = 0x1000
+VISIBILITY_MAGIC = b'SC64'
 
 SONGS = {
     'Zeldas Lullaby', 'Eponas Song', 'Sarias Song', 'Suns Song', 'Song of Time', 'Song of Storms',
@@ -254,11 +261,6 @@ def parse_chest_table(text):
     return table
 
 
-def _hide(node):
-    node['visibility_rules'] = [HIDDEN_RULE]
-    node.pop('force_invisibility_rules', None)
-
-
 class Locations:
     """One of the pack's location files, with an index of its locations and sections by name.
     Names are compared ignoring case, as PopTracker does ("@DMT Chest/Blast Wall" is "Blast wall")."""
@@ -266,52 +268,185 @@ class Locations:
     def __init__(self, tree):
         self.tree = tree
         self.locations = {}  # name -> location
-        self.sections = {}   # (location name, section name) -> section
+        self.sections = {}   # (location name, section name) -> (section, its code "@Location/Section")
         self.by_name = {}    # section name, and "location section" -> (location name, section name)
-        self.changed = False
 
         def walk(nodes):
             for loc in nodes:
                 lname = (loc.get('name') or '').lower()
                 self.locations.setdefault(lname, loc)
                 for sec in loc.get('sections', []):
+                    if 'ref' in sec:  # a link to a section shown elsewhere too
+                        continue
                     sname = (sec.get('name') or '').lower()
                     key = (lname, sname)
-                    self.sections.setdefault(key, sec)
+                    self.sections.setdefault(key, (sec, f'@{loc.get("name")}/{sec.get("name")}'))
                     self.by_name.setdefault(sname, key)
                     self.by_name.setdefault(f'{lname} {sname}', key)
                 walk(loc.get('children', []))
 
         walk(tree)
 
-    def take_one(self, key):
-        """Takes one check out of a section: hides it, or lowers its count if it holds more."""
-        sec = self.sections[key]
-        if 'hosted_item' in sec:  # a boss: clearing it marks the dungeon done, keep it
-            return False
-        count = sec.get('item_count', 1)
-        if count > 1:
-            sec['item_count'] = count - 1
+    def first_section(self, name):
+        """Key of the first section of a location: the check itself when the pack names a check as a
+        location ("LW Skull Kid" also has "Sell Skull Mask", which is another check)."""
+        loc = self.locations.get(name)
+        for sec in (loc or {}).get('sections', []):
+            if 'ref' not in sec:
+                return (name, (sec.get('name') or '').lower())
+        return None
+
+
+def _load_locations(pack, log):
+    files = {}
+    for name in LOCATION_FILES:
+        raw = pack.read(name)
+        if raw is None:
+            continue
+        try:
+            files[name] = Locations(parse_jsonc(raw.decode('utf-8-sig')))
+        except ValueError as e:
+            log(f'cannot parse {name} from the pack: {e}')
+    return files
+
+
+def _section_ids(files):
+    """Section code (lower case) -> id, the same for every file and every run with this pack."""
+    codes = sorted({code.lower() for locs in files.values() for _, code in locs.sections.values()})
+    return {code: i + 1 for i, code in enumerate(codes)}
+
+
+# ------------------------------------------------------------------ static overrides
+
+def _with_rule(rules, rule):
+    """Adds rule to every alternative of a visibility rule list (AND), or makes it the only one."""
+    if not rules:
+        return [rule]
+    if isinstance(rules, str):
+        rules = [rules]
+    out = []
+    for alt in rules:
+        if isinstance(alt, list):
+            out.append(alt + [rule])
         else:
-            _hide(sec)
-        self.changed = True
-        return True
-
-    def take_location(self, name):
-        """Takes out a check the pack names as a location: its first section is the check itself
-        ("LW Skull Kid" also has "Sell Skull Mask", which is another check)."""
-        loc = self.locations[name.lower()]
-        sections = loc.get('sections', [])
-        if not sections:
-            return False
-        if not self.take_one((name.lower(), (sections[0].get('name') or '').lower())):
-            return False
-        if len(sections) == 1 and sections[0].get('visibility_rules') == [HIDDEN_RULE]:
-            _hide(loc)
-        return True
+            out.append(f'{alt},{rule}' if alt else rule)
+    return out
 
 
-# ------------------------------------------------------------------ override files
+def _lua_string(text):
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+LUA_SCRIPT = r'''-- Written by the SC64 PopTracker bridge (sc64_tracker_overrides.py) from the pack; do not edit.
+-- Hides the checks the bridge names in the memory block at SC64_ADDR (see visibility_block()).
+
+SC64_ADDR = 0x%(addr)08X
+SC64_LEN = 0x%(size)X
+
+local hidden = {}   -- section id -> {count = checks hidden, full = whole section hidden}
+local masks = {}    -- section code (lower case) -> chest flags the auto-tracker counts as opened
+local applied = {}  -- section code -> how much AvailableChestCount is lowered (saved with the state)
+local rev = 0
+
+local item = ScriptHost:CreateLuaItem()
+item.Name = "SC64 bridge"
+item.CanProvideCodeFunc = function(self, code) return false end
+item.ProvidesCodeFunc = function(self, code) return 0 end
+item.SaveFunc = function(self) return {applied = applied} end
+item.LoadFunc = function(self, data)
+  applied = {}
+  if data and type(data.applied) == "table" then
+    for code, n in pairs(data.applied) do applied[code] = n end
+  end
+  sc64_apply()
+end
+
+function sc64_shown(id)
+  local h = hidden[tonumber(id)]
+  return not (h and h.full)
+end
+
+function sc64_apply()
+  local ok, err = pcall(function()
+    Tracker.BulkUpdate = true
+    for id, code in pairs(SC64_SECTIONS) do
+      local want = hidden[id] and hidden[id].count or 0
+      local have = applied[code] or 0
+      if want ~= have then
+        local section = Tracker:FindObjectForCode(code)
+        if section and section.ChestCount then
+          local n = section.AvailableChestCount - (want - have)
+          if n < 0 then n = 0 elseif n > section.ChestCount then n = section.ChestCount end
+          section.AvailableChestCount = n
+        end
+        if want ~= 0 then applied[code] = want else applied[code] = nil end
+      end
+    end
+  end)
+  Tracker.BulkUpdate = false
+  if not ok then print("SC64 bridge: " .. tostring(err)) end
+  rev = rev + 1
+  item:Set("rev", rev)  -- a state change makes PopTracker evaluate the visibility rules again
+end
+
+local function u8(segment, offset) return segment:ReadUInt8(SC64_ADDR + offset) end
+
+local function read_block(segment)
+  hidden, masks = {}, {}
+  if u8(segment, 0) == 0x53 and u8(segment, 1) == 0x43 and u8(segment, 2) == 0x36 and u8(segment, 3) == 0x34 then
+    local n = u8(segment, 4) * 256 + u8(segment, 5)
+    for i = 0, n - 1 do
+      local o = 6 + i * 8
+      local id = u8(segment, o) * 256 + u8(segment, o + 1)
+      hidden[id] = {count = u8(segment, o + 2), full = u8(segment, o + 3) ~= 0}
+      local mask = ((u8(segment, o + 4) * 256 + u8(segment, o + 5)) * 256 + u8(segment, o + 6)) * 256 + u8(segment, o + 7)
+      if mask ~= 0 and SC64_SECTIONS[id] then masks[string.lower(SC64_SECTIONS[id])] = mask end
+    end
+  end
+  sc64_apply()
+end
+
+if updateCheckFromDataAndFlags then
+  local pack_update = updateCheckFromDataAndFlags
+  function updateCheckFromDataAndFlags(data, code, flags, allowPartial)
+    local mask = masks[string.lower(code)]
+    if mask then data = data | mask end
+    return pack_update(data, code, flags, allowPartial)
+  end
+end
+
+ScriptHost:AddMemoryWatch("SC64 bridge: hidden checks", SC64_ADDR, SC64_LEN, read_block)
+
+SC64_SECTIONS = {
+%(sections)s
+}
+'''
+
+
+def static_files(pack, log=print):
+    """{path: text} of the overrides that make the pack's checks hideable; they depend on the pack only."""
+    files = _load_locations(pack, log)
+    init = pack.read(INIT_SCRIPT)
+    if not files or init is None:
+        return {}
+    ids = _section_ids(files)
+    out = {}
+    names = {}
+    for name, locs in files.items():
+        for (sec, code) in locs.sections.values():
+            rule = f'$sc64_shown|{ids[code.lower()]}'
+            sec['visibility_rules'] = _with_rule(sec.get('visibility_rules'), rule)
+            names.setdefault(ids[code.lower()], code)
+        out[name] = json.dumps(locs.tree, indent=1, ensure_ascii=False)
+    out[INIT_SCRIPT] = (init.decode('utf-8-sig').rstrip('\n')
+                        + f'\n\n-- added by the SC64 PopTracker bridge\nScriptHost:LoadScript("{BRIDGE_SCRIPT}")\n')
+    out[BRIDGE_SCRIPT] = LUA_SCRIPT % {
+        'addr': 0x80000000 + VISIBILITY_ADDRESS,
+        'size': VISIBILITY_SIZE,
+        'sections': '\n'.join(f'  [{i}] = {_lua_string(code)},' for i, code in sorted(names.items())),
+    }
+    return out
+
 
 def _generated_files(folder):
     try:
@@ -321,8 +456,16 @@ def _generated_files(folder):
         return []
 
 
+def _read(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 def clear():
-    """Removes the files this module wrote earlier (and only those). Returns how many it removed."""
+    """Removes the files this module wrote (and only those). Returns how many it removed."""
     folder = override_dir()
     removed = 0
     for name in _generated_files(folder):
@@ -338,23 +481,109 @@ def clear():
     return removed
 
 
-def apply(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None):
-    """Writes the overrides for the seed of rom_path, or clears them if nothing is to be hidden.
-    spoiler_file: a spoiler log chosen by hand (else the one next to the ROM); file_hash: the 5 file
-    select icons of the seed (payload_identity), to refuse a spoiler log of another seed.
-    Returns True if the overrides changed, so PopTracker has to reload the pack."""
+def install(log=print):
+    """Writes the static overrides if they are missing or the pack changed. Returns True if it wrote any,
+    in which case PopTracker has to reload the pack (once)."""
+    pack = find_pack()
+    if pack is None:
+        log(f'OoTR PopTracker pack ({PACK_UID}) not found in {os.path.join(poptracker_home(), "packs")}; '
+            'cannot hide checks')
+        return False
+    wanted = static_files(pack, log)
+    if not wanted:
+        log('the OoTR pack has no location files or init.lua; cannot hide checks')
+        return False
     folder = override_dir()
-    before = {name: _read(os.path.join(folder, name)) for name in _generated_files(folder)}
+    old = _generated_files(folder)
+    if sorted(old) == sorted(wanted) and all(_read(os.path.join(folder, n)) == t for n, t in wanted.items()):
+        return False
+    for name in old:
+        if name not in wanted:
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
+    for name, text in wanted.items():
+        path = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+    with open(os.path.join(folder, MARKER), 'w') as f:
+        f.write('\n'.join(wanted) + '\n')
+    log('updated the PopTracker overrides: reload the pack in PopTracker once')
+    return True
 
-    def done(written):
-        changed = before != written
-        if changed:
-            log('reload the pack in PopTracker so it picks this up')
-        return changed
 
+# ------------------------------------------------------------------ what to hide
+
+def empty_block():
+    return VISIBILITY_MAGIC + bytes(2)
+
+
+def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, log=print):
+    """{section id: (checks hidden, whole section hidden, chest flag mask)} for a spoiler log."""
+    hide, keep = checks_to_hide(spoiler, player, excluded, junk)
+    if keep:
+        log('excluded but holding a song, so still shown: ' + ', '.join(keep))
+    files = _load_locations(pack, log)
+    ids = _section_ids(files)
+    table = parse_chest_table((pack.read(CHEST_TABLE) or b'').decode('utf-8-sig'))
+    counts, masks, sections = {}, {}, {}
+
+    def take(locs, key, flag=None):
+        sec, code = locs.sections[key]
+        if 'hosted_item' in sec:  # a boss: clearing it marks the dungeon done, keep it
+            return False
+        sid = ids[code.lower()]
+        if sid in sections:  # the same section in another file (map / entrance variants)
+            return True
+        sections[sid] = sec
+        return True
+
+    missing = []
+    for check in hide:
+        name = ALIASES.get(check, check).lower()
+        flag = chest_flag(check)
+        key = None
+        if flag in table:  # an auto-tracked chest: its section is the one the chest table names
+            _, lname, sname = table[flag]
+            key = (lname.lower(), sname.lower())
+        found = None
+        for locs in files.values():
+            k = key if key in locs.sections else None
+            if k is None:  # not auto-tracked, or the table names a section the pack no longer has
+                k = locs.first_section(name) if name in locs.locations else locs.by_name.get(name)
+                flag_here = None
+            else:
+                flag_here = flag
+            if k is not None and take(locs, k):
+                found = (locs.sections[k], flag_here)
+                break
+        if found is None:
+            missing.append(check)
+            continue
+        (sec, code), flag_here = found
+        sid = ids[code.lower()]
+        counts[sid] = counts.get(sid, 0) + 1
+        if flag_here is not None:
+            masks[sid] = masks.get(sid, 0) | (1 << flag_here[1])
+
+    result = {}
+    for sid, n in counts.items():
+        total = sections[sid].get('item_count', 1)
+        result[sid] = (min(n, total), n >= total, masks.get(sid, 0))
+    what = ' and '.join(w for w, on in (('excluded', excluded), ('junk', junk)) if on)
+    log(f'hiding {sum(counts.values())} {what} checks in the tracker'
+        + (f'; still shown (a boss, or not in the pack): {", ".join(missing)}' if missing else ''))
+    return result
+
+
+def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None):
+    """The memory block for the Lua script: which sections to hide for the seed of rom_path.
+    spoiler_file: a spoiler log chosen by hand (else the one next to the ROM); file_hash: the 5 file
+    select icons of the seed (payload_identity), to refuse a spoiler log of another seed."""
     if not (excluded or junk):
-        clear()
-        return done({})
+        return empty_block()
     spoiler = None
     if spoiler_file:
         spoiler = _load_spoiler(spoiler_file, file_hash, log)
@@ -367,97 +596,20 @@ def apply(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file
         else:
             log('no spoiler log next to the ROM (choose one in the window): the tracker shows all checks')
     if spoiler is None:
-        clear()
-        return done({})
-    hide, keep = checks_to_hide(spoiler, player, excluded, junk)
-    if keep:
-        log('excluded but holding a song, so still shown: ' + ', '.join(keep))
-    if not hide:
-        clear()
-        return done({})
-
+        return empty_block()
     pack = find_pack()
     if pack is None:
-        log(f'OoTR PopTracker pack ({PACK_UID}) not found in {os.path.join(poptracker_home(), "packs")}; '
-            'cannot hide checks')
-        return False
-
-    files = {}
-    for name in LOCATION_FILES:
-        raw = pack.read(name)
-        if raw is None:
-            continue
-        try:
-            files[name] = Locations(parse_jsonc(raw.decode('utf-8-sig')))
-        except ValueError as e:
-            log(f'cannot parse {name} from the pack: {e}')
-    table_text = (pack.read(CHEST_TABLE) or b'').decode('utf-8-sig')
-    table = parse_chest_table(table_text)
-    table_lines = table_text.split('\n')
-    dropped = {}  # table line -> flags taken out of it
-
-    hidden, missing = 0, []
-    for check in hide:
-        name = ALIASES.get(check, check).lower()
-        hit = False
-        flag = chest_flag(check)
-        if flag in table:
-            # an auto-tracked chest: its section is the one the chest table names
-            line, lname, sname = table[flag]
-            key = (lname.lower(), sname.lower())
-            for locs in files.values():
-                if key in locs.sections:
-                    hit = locs.take_one(key) or hit
-            if hit:
-                dropped.setdefault(line, set()).add(flag[1])
-        if not hit:  # not auto-tracked, or the table names a section the pack no longer has
-            for locs in files.values():
-                if name in locs.locations:
-                    hit = locs.take_location(name) or hit
-                elif name in locs.by_name:
-                    hit = locs.take_one(locs.by_name[name]) or hit
-        if hit:
-            hidden += 1
-        else:
-            missing.append(check)
-
-    written = {name: json.dumps(locs.tree, indent=1, ensure_ascii=False)
-               for name, locs in files.items() if locs.changed}
-    for line, flags in dropped.items():
-        m = CHEST_LINE.match(table_lines[line])
-        rest = [f for f in m.group(5).split(',') if f.strip() and int(f, 16) not in flags]
-        if rest:
-            table_lines[line] = CHEST_LINE.sub(lambda m: m.group(1) + "'chest'" + m.group(2) + ', '.join(
-                x.strip() for x in rest) + m.group(6), table_lines[line])
-        else:  # every chest of the section is hidden: stop tracking it at all
-            table_lines[line] = CHEST_LINE.sub(lambda m: m.group(1) + "'hidden_chest'" + m.group(2)
-                                               + m.group(5) + m.group(6), table_lines[line])
-    if dropped:
-        written[CHEST_TABLE] = '\n'.join(table_lines)
-
-    clear()
-    os.makedirs(folder, exist_ok=True)
-    for name, text in written.items():
-        path = os.path.join(folder, name)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(text)
-    if written:
-        with open(os.path.join(folder, MARKER), 'w') as f:
-            f.write('\n'.join(written) + '\n')
-
-    what = ' and '.join(w for w, on in (('excluded', excluded), ('junk', junk)) if on)
-    log(f'hiding {hidden} {what} checks in the tracker'
-        + (f'; still shown (a boss, or not in the pack): {", ".join(missing)}' if missing else ''))
-    return done(written)
-
-
-def _read(path):
-    try:
-        with open(path, encoding='utf-8') as f:
-            return f.read()
-    except OSError:
-        return None
+        return empty_block()
+    sections = hidden_sections(spoiler, pack, player, excluded, junk, log)
+    entries = sorted(sections.items())
+    room = (VISIBILITY_SIZE - 6) // 8
+    if len(entries) > room:
+        log(f'too many sections to hide ({len(entries)}); hiding the first {room}')
+        entries = entries[:room]
+    out = bytearray(VISIBILITY_MAGIC + struct.pack('>H', len(entries)))
+    for sid, (count, full, mask) in entries:
+        out += struct.pack('>HBBI', sid, min(count, 255), int(full), mask)
+    return bytes(out)
 
 
 if __name__ == '__main__':
@@ -465,7 +617,10 @@ if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     if '--clear' in sys.argv:
         print(f'removed {clear()} files')
+    elif '--install' in sys.argv:
+        install()
     elif len(args) in (1, 2):
-        apply(args[0], junk='--junk' in sys.argv, spoiler_file=args[1] if len(args) == 2 else None)
+        block = visibility_block(args[0], junk='--junk' in sys.argv, spoiler_file=args[1] if len(args) == 2 else None)
+        print(f'{len(block)} bytes')
     else:
-        sys.exit(f'usage: {sys.argv[0]} ROM.z64 [SPOILER.json] [--junk] | --clear')
+        sys.exit(f'usage: {sys.argv[0]} --install | --clear | ROM.z64 [SPOILER.json] [--junk]')
