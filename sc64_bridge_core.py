@@ -552,9 +552,10 @@ class Bridge:
     and 'poptracker' (off/waiting/connected). Callbacks run on the bridge thread.
     """
 
-    def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=(), hide_excluded=False):
+    def __init__(self, rom_path, port, on_log=None, on_status=None, extensions=(), hide_excluded=False, hide_junk=False):
         self.rom_path = rom_path
         self.hide_excluded = hide_excluded
+        self.hide_junk = hide_junk
         self.port = port
         self.extensions = list(extensions)
         self._sender = None
@@ -650,13 +651,14 @@ class Bridge:
         self._update_overrides(memory)
 
     def _update_overrides(self, memory):
-        """Hides the checks the seed excludes in the PopTracker pack (sc64_tracker_overrides.py)."""
+        """Hides excluded and/or junk checks in the PopTracker pack (sc64_tracker_overrides.py)."""
         try:
-            if self.hide_excluded:
+            if self.hide_excluded or self.hide_junk:
                 player = payload_identity(memory.payload)[0] or 1
-                sc64_tracker_overrides.apply(self.rom_path, player, log=self.log)
+                sc64_tracker_overrides.apply(self.rom_path, player, excluded=self.hide_excluded,
+                                             junk=self.hide_junk, log=self.log)
             elif sc64_tracker_overrides.clear():
-                self.log('excluded checks are shown again; reload the pack in PopTracker')
+                self.log('all checks are shown again; reload the pack in PopTracker')
         except OSError as e:
             self.log(f'cannot write the PopTracker overrides: {e}')
 

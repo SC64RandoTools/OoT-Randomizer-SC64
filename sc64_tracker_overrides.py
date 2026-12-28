@@ -1,11 +1,19 @@
-"""Hides the checks a seed excludes ("disabled_locations") in the PopTracker OoTR pack.
+"""Hides uninteresting checks in the PopTracker OoTR pack, using the seed's spoiler log.
 
-The ROM does not know which locations were excluded, but the spoiler log next to it does. From it this
-module writes copies of the pack's location files, with those checks made invisible, into PopTracker's
-user-override folder. PopTracker reads overrides when it loads the pack, so reload the pack afterwards.
-The copies are made from the pack itself every time, so a pack update cannot leave stale data behind.
+Two kinds of checks can be hidden:
+  - excluded ones ("disabled_locations"), unless they still hold a song (songs are shuffled among song
+    locations only, so an excluded song location can hold one);
+  - junk ones: those holding what the randomizer itself counts as junk (rupees, ammo, recovery hearts,
+    ice traps). This uses the spoiler, so what is left in the tracker gives the seed away.
 
-Excluded locations that still hold a song (songs are shuffled among song locations only) stay visible.
+The ROM knows neither, but the spoiler log next to it does. From it this module writes copies of the
+pack's location files (and of its auto-tracking chest table), with those checks taken out, into
+PopTracker's user-override folder. PopTracker reads overrides when it loads the pack, so reload the pack
+afterwards. The copies are made from the pack itself every time, so a pack update leaves nothing stale.
+
+The pack groups some checks into one section ("KF Midos Chests": 4 chests). If only some of a group are
+hidden, the section's count goes down instead, and the chest table stops counting the hidden chests'
+flags, so the group still clears when the other chests are opened.
 """
 import io
 import json
@@ -20,6 +28,7 @@ LOCATION_FILES = (
     'locations/overworld_entrance.json',
     'locations/dungeons_entrance.json',
 )
+CHEST_TABLE = 'scripts/autotracking/auto_checks_table.lua'
 MARKER = '.sc64-bridge-generated'
 # An item code no pack defines: a rule asking for it is never met, so the section is never shown.
 HIDDEN_RULE = 'sc64_bridge_excluded'
@@ -28,6 +37,12 @@ SONGS = {
     'Zeldas Lullaby', 'Eponas Song', 'Sarias Song', 'Suns Song', 'Song of Time', 'Song of Storms',
     'Minuet of Forest', 'Bolero of Fire', 'Serenade of Water', 'Requiem of Spirit',
     'Nocturne of Shadow', 'Prelude of Light',
+}
+# What the randomizer counts as junk (ItemPool.remove_junk_items, plus the single rupee).
+JUNK = {
+    'Arrows (5)', 'Arrows (10)', 'Arrows (30)', 'Bombs (5)', 'Bombs (10)', 'Bombs (20)',
+    'Deku Nuts (5)', 'Deku Nuts (10)', 'Deku Seeds (30)', 'Deku Stick (1)', 'Ice Trap', 'Recovery Heart',
+    'Rupee (1)', 'Rupees (5)', 'Rupees (20)', 'Rupees (50)', 'Rupees (200)',
 }
 # Randomizer location name -> name the pack uses, where they differ.
 ALIASES = {
@@ -57,19 +72,43 @@ def spoiler_path(rom_path):
     return None
 
 
-def excluded_checks(spoiler, player=1):
-    """(hide, keep): excluded location names to hide, and those kept because they hold a song."""
-    disabled = spoiler.get('settings', {}).get('disabled_locations') or []
+def _own_item(entry, player):
+    """Item name at a location, or None if it is for another player (multiworld)."""
+    if isinstance(entry, dict):
+        if entry.get('player', player) != player:
+            return None
+        return entry.get('item')
+    return entry
+
+
+def checks_to_hide(spoiler, player=1, excluded=True, junk=False):
+    """(hide, keep): location names to hide, and excluded ones kept because they hold a song."""
     locations = spoiler.get('locations', {})
     if f'World {player}' in locations:
         locations = locations[f'World {player}']
     hide, keep = [], []
-    for name in disabled:
-        item = locations.get(name)
-        if isinstance(item, dict):
-            item = item.get('item')
-        (keep if item in SONGS else hide).append(name)
+    if excluded:
+        for name in spoiler.get('settings', {}).get('disabled_locations') or []:
+            if _own_item(locations.get(name), player) in SONGS:
+                keep.append(name)
+            else:
+                hide.append(name)
+    if junk:
+        hide += [name for name, entry in locations.items()
+                 if name not in hide and _own_item(entry, player) in JUNK]
     return hide, keep
+
+
+def chest_flag(name):
+    """(scene, chest flag) of a vanilla-layout chest, from the randomizer's LocationList, or None."""
+    try:
+        import LocationList
+    except ImportError:
+        return None
+    entry = LocationList.location_table.get(name)
+    if not entry or entry[0] != 'Chest' or ' MQ ' in name or entry[1] is None or entry[2] is None:
+        return None
+    return entry[1], entry[2] & 0x1F
 
 
 # ------------------------------------------------------------------ pack
@@ -165,30 +204,79 @@ def parse_jsonc(text):
     return json.loads(re.sub(r',(\s*[\]}])', r'\1', out.getvalue()))
 
 
+CHEST_LINE = re.compile(r"^(\s*,?\s*\{type = )'chest'(, code = '@([^/']+)/([^']+)'\s*, flags = \{)([^}]*)(\}\})")
+SCENE_LINE = re.compile(r'^scenes\[(0x[0-9A-Fa-f]+)\]')
+
+
+def parse_chest_table(text):
+    """{(scene, flag): (line index, location, section)} for the chest entries of auto_checks_table.lua."""
+    table, scene = {}, None
+    for i, line in enumerate(text.split('\n')):
+        m = SCENE_LINE.match(line)
+        if m:
+            scene = int(m.group(1), 16)
+            continue
+        m = CHEST_LINE.match(line)
+        if m and scene is not None:
+            for flag in m.group(5).split(','):
+                if flag.strip():
+                    table[scene, int(flag, 16)] = (i, m.group(3), m.group(4))
+    return table
+
+
 def _hide(node):
     node['visibility_rules'] = [HIDDEN_RULE]
     node.pop('force_invisibility_rules', None)
 
 
-def hide_in(tree, names):
-    """Makes every location or section called one of names invisible. Returns the names it found."""
-    found = set()
+class Locations:
+    """One of the pack's location files, with an index of its locations and sections by name."""
 
-    def walk(nodes):
-        for loc in nodes:
-            if loc.get('name') in names:
-                found.add(loc['name'])
-                _hide(loc)
-                for section in loc.get('sections', []):
-                    _hide(section)
-            for section in loc.get('sections', []):
-                if section.get('name') in names:
-                    found.add(section['name'])
-                    _hide(section)
-            walk(loc.get('children', []))
+    def __init__(self, tree):
+        self.tree = tree
+        self.locations = {}  # name -> location
+        self.sections = {}   # (location name, section name) -> section
+        self.by_name = {}    # section name, and "location section" -> (location name, section name)
+        self.changed = False
 
-    walk(tree)
-    return found
+        def walk(nodes):
+            for loc in nodes:
+                lname = loc.get('name')
+                self.locations.setdefault(lname, loc)
+                for sec in loc.get('sections', []):
+                    key = (lname, sec.get('name'))
+                    self.sections.setdefault(key, sec)
+                    self.by_name.setdefault(sec.get('name'), key)
+                    self.by_name.setdefault(f'{lname} {sec.get("name")}', key)
+                walk(loc.get('children', []))
+
+        walk(tree)
+
+    def take_one(self, key):
+        """Takes one check out of a section: hides it, or lowers its count if it holds more."""
+        sec = self.sections[key]
+        if 'hosted_item' in sec:  # a boss: clearing it marks the dungeon done, keep it
+            return False
+        count = sec.get('item_count', 1)
+        if count > 1:
+            sec['item_count'] = count - 1
+        else:
+            _hide(sec)
+        self.changed = True
+        return True
+
+    def take_location(self, name):
+        """Takes out a check the pack names as a location: its first section is the check itself
+        ("LW Skull Kid" also has "Sell Skull Mask", which is another check)."""
+        loc = self.locations[name]
+        sections = loc.get('sections', [])
+        if not sections:
+            return False
+        if not self.take_one((name, sections[0].get('name'))):
+            return False
+        if len(sections) == 1 and sections[0].get('visibility_rules') == [HIDDEN_RULE]:
+            _hide(loc)
+        return True
 
 
 # ------------------------------------------------------------------ override files
@@ -218,51 +306,96 @@ def clear():
     return removed
 
 
-def apply(rom_path, player=1, log=print):
-    """Writes the overrides for the seed of rom_path, or clears them if it excludes nothing.
+def apply(rom_path, player=1, excluded=True, junk=False, log=print):
+    """Writes the overrides for the seed of rom_path, or clears them if nothing is to be hidden.
     Returns True if the overrides changed, so PopTracker has to reload the pack."""
     folder = override_dir()
     before = {name: _read(os.path.join(folder, name)) for name in _generated_files(folder)}
 
+    def done(written):
+        changed = before != written
+        if changed:
+            log('reload the pack in PopTracker so it picks this up')
+        return changed
+
+    if not (excluded or junk):
+        clear()
+        return done({})
     spoiler_file = spoiler_path(rom_path)
     if not spoiler_file:
         clear()
         log('no spoiler log next to the ROM: the tracker shows all checks')
-        return bool(before)
+        return done({})
     try:
         with open(spoiler_file, encoding='utf-8-sig') as f:
-            hide, keep = excluded_checks(json.load(f), player)
+            hide, keep = checks_to_hide(json.load(f), player, excluded, junk)
     except (OSError, ValueError) as e:
         clear()
         log(f'cannot read {os.path.basename(spoiler_file)}: {e}')
-        return bool(before)
+        return done({})
     if keep:
         log('excluded but holding a song, so still shown: ' + ', '.join(keep))
     if not hide:
         clear()
-        return bool(before)
+        return done({})
 
     pack = find_pack()
     if pack is None:
         log(f'OoTR PopTracker pack ({PACK_UID}) not found in {os.path.join(poptracker_home(), "packs")}; '
-            'cannot hide excluded checks')
+            'cannot hide checks')
         return False
 
-    names = {ALIASES.get(n, n) for n in hide}
-    written, found = {}, set()
+    files = {}
     for name in LOCATION_FILES:
         raw = pack.read(name)
         if raw is None:
             continue
         try:
-            tree = parse_jsonc(raw.decode('utf-8-sig'))
+            files[name] = Locations(parse_jsonc(raw.decode('utf-8-sig')))
         except ValueError as e:
             log(f'cannot parse {name} from the pack: {e}')
-            continue
-        hit = hide_in(tree, names)
+    table_text = (pack.read(CHEST_TABLE) or b'').decode('utf-8-sig')
+    table = parse_chest_table(table_text)
+    table_lines = table_text.split('\n')
+    dropped = {}  # table line -> flags taken out of it
+
+    hidden, missing = 0, []
+    for check in hide:
+        name = ALIASES.get(check, check)
+        hit = False
+        flag = chest_flag(check)
+        if flag in table:
+            # an auto-tracked chest: its section is the one the chest table names
+            line, lname, sname = table[flag]
+            for locs in files.values():
+                if (lname, sname) in locs.sections:
+                    hit = locs.take_one((lname, sname)) or hit
+            if hit:
+                dropped.setdefault(line, set()).add(flag[1])
+        else:
+            for locs in files.values():
+                if name in locs.locations:
+                    hit = locs.take_location(name) or hit
+                elif name in locs.by_name:
+                    hit = locs.take_one(locs.by_name[name]) or hit
         if hit:
-            found |= hit
-            written[name] = json.dumps(tree, indent=1, ensure_ascii=False)
+            hidden += 1
+        else:
+            missing.append(check)
+
+    written = {name: json.dumps(locs.tree, indent=1, ensure_ascii=False)
+               for name, locs in files.items() if locs.changed}
+    for line, flags in dropped.items():
+        m = CHEST_LINE.match(table_lines[line])
+        rest = [f for f in m.group(5).split(',') if f.strip() and int(f, 16) not in flags]
+        if rest:
+            table_lines[line] = CHEST_LINE.sub(lambda m: m.group(1) + "'chest'" + m.group(2) + ', '.join(
+                x.strip() for x in rest) + m.group(6), table_lines[line])
+        else:  # every chest of the section is hidden: stop tracking it at all
+            table_lines[line] = CHEST_LINE.sub(lambda m: m.group(1) + "'hidden_chest'" + m.group(2)
+                                               + m.group(5) + m.group(6), table_lines[line])
+    if dropped:
+        written[CHEST_TABLE] = '\n'.join(table_lines)
 
     clear()
     os.makedirs(folder, exist_ok=True)
@@ -275,13 +408,10 @@ def apply(rom_path, player=1, log=print):
         with open(os.path.join(folder, MARKER), 'w') as f:
             f.write('\n'.join(written) + '\n')
 
-    missing = sorted(n for n in names if n not in found)
-    log(f'hiding {len(found)} excluded checks in the tracker'
-        + (f' (not in the pack: {", ".join(missing)})' if missing else ''))
-    changed = before != {name: text for name, text in written.items()}
-    if changed:
-        log('reload the pack in PopTracker so it picks this up')
-    return changed
+    what = ' and '.join(w for w, on in (('excluded', excluded), ('junk', junk)) if on)
+    log(f'hiding {hidden} {what} checks in the tracker'
+        + (f'; still shown (a boss, or not in the pack): {", ".join(missing)}' if missing else ''))
+    return done(written)
 
 
 def _read(path):
@@ -294,9 +424,10 @@ def _read(path):
 
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) < 2:
-        sys.exit(f'usage: {sys.argv[0]} ROM.z64 | --clear')
-    if sys.argv[1] == '--clear':
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    if '--clear' in sys.argv:
         print(f'removed {clear()} files')
+    elif len(args) == 1:
+        apply(args[0], junk='--junk' in sys.argv)
     else:
-        apply(sys.argv[1])
+        sys.exit(f'usage: {sys.argv[0]} ROM.z64 [--junk] | --clear')

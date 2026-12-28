@@ -131,13 +131,20 @@ class App:
         self.log_box.grid(row=5, column=0, columnspan=3, sticky='nsew')
         main.rowconfigure(5, weight=1)
 
+        tracker_opts = ttk.Frame(main)
+        tracker_opts.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(5, 0))
+        ttk.Label(tracker_opts, text='Tracker (needs the spoiler log next to the ROM):').pack(side='left')
+        self.hide_excluded_var = tk.BooleanVar(value=self.settings.get('hide_excluded', True))
+        ttk.Checkbutton(tracker_opts, text='Hide excluded checks', variable=self.hide_excluded_var,
+                        command=self.save_hide_options).pack(side='left', padx=(10, 0))
+        self.hide_junk_var = tk.BooleanVar(value=self.settings.get('hide_junk', False))
+        ttk.Checkbutton(tracker_opts, text='Hide checks holding junk (spoils the seed)', variable=self.hide_junk_var,
+                        command=self.save_hide_options).pack(side='left', padx=(10, 0))
+
         bottom = ttk.Frame(main)
-        bottom.grid(row=6, column=0, columnspan=3, sticky='ew', pady=(5, 0))
+        bottom.grid(row=7, column=0, columnspan=3, sticky='ew', pady=(5, 0))
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
         ttk.Label(bottom, text=hint, foreground='#666666').pack(side='left')
-        self.hide_excluded_var = tk.BooleanVar(value=self.settings.get('hide_excluded', True))
-        ttk.Checkbutton(bottom, text='Hide excluded checks', variable=self.hide_excluded_var,
-                        command=self.save_hide_excluded).pack(side='right', padx=(10, 0))
         self.autostart_var = tk.BooleanVar(value=self.settings.get('autostart', False))
         ttk.Checkbutton(bottom, text='Start when opened', variable=self.autostart_var,
                         command=self.save_autostart).pack(side='right')
@@ -204,8 +211,9 @@ class App:
         except OSError:
             pass
 
-    def save_hide_excluded(self):
+    def save_hide_options(self):
         self.settings['hide_excluded'] = self.hide_excluded_var.get()
+        self.settings['hide_junk'] = self.hide_junk_var.get()
         try:
             save_settings(self.settings)
         except OSError:
@@ -263,7 +271,7 @@ class App:
             rom, port,
             on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
             on_status=lambda key, value: self.events.put(('status', key, value)),
-            hide_excluded=self.hide_excluded_var.get())
+            hide_excluded=self.hide_excluded_var.get(), hide_junk=self.hide_junk_var.get())
         self.bridge.start()
         self.start_button.configure(text='Stop')
 
