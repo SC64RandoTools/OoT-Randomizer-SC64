@@ -11,7 +11,7 @@ sc64_version = 1
 branch_identifier = 0x5c
 
 # URL to your branch on GitHub.
-branch_url = 'https://github.com/KM198912/OoT-Randomizer-SC64/tree/sc64-usb'
+branch_url = 'https://github.com/SC64RandoTools/OoT-Randomizer-SC64/tree/sc64-usb'
 
 # This is named __version__ at the top for compatability with older versions trying to version check.
 base_version = __version__
