@@ -454,7 +454,10 @@ local function update_age(segment)
   local age = segment:ReadUInt8(0x8011A5D7)
   if age ~= last_age then
     last_age = age
-    if Tracker.UiHint then Tracker:UiHint("ActivateTab", age == 0 and "Adult" or "Child") end
+    local tab = age == 0 and "Adult" or "Child"
+    local ok, err = pcall(function() Tracker:UiHint("ActivateTab", tab) end)
+    print("SC64 bridge: Link is " .. (age == 0 and "adult" or "a child") .. ", showing tab " .. tab
+      .. (ok and "" or (" failed: " .. tostring(err))))
   end
 end
 ScriptHost:AddMemoryWatch("SC64 bridge: Link's age", 0x8011A5D4, 0x1E, update_age)
