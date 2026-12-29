@@ -4060,8 +4060,9 @@ class SettingInfos:
         gui_tooltip    = '''\
             The song Sheik teaches in the Ice Cavern is given as
             soon as you enter the Ice Cavern, with the usual text
-            box. Logic only needs the way to the entrance, not the
-            dungeon.
+            box, and every other Ice Cavern check is excluded (junk
+            only). One quick visit for the song is all the Ice
+            Cavern ever needs.
 
             Only with songs on their vanilla or song locations:
             otherwise Sheik in Ice Cavern can hold other items.

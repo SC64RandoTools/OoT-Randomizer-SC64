@@ -18,6 +18,7 @@ from version import __version__
 from Utils import local_path, data_path
 from SettingsList import SettingInfos, validate_settings, settings_versioning
 from Plandomizer import Distribution
+from LocationList import location_table
 
 LEGACY_STARTING_ITEM_SETTINGS: dict[str, dict[str, StartingItems.Entry]] = {
     'starting_equipment': StartingItems.equipment,
@@ -25,6 +26,10 @@ LEGACY_STARTING_ITEM_SETTINGS: dict[str, dict[str, StartingItems.Entry]] = {
     'starting_songs': StartingItems.songs,
 }
 
+
+# every Ice Cavern location (vanilla and MQ) but Sheik's song (Ice Cavern Song at Entrance). Excluding a
+# location that is not shuffled or not in this world's version of the dungeon is harmless.
+ICE_CAVERN_LOCATIONS = [name for name in location_table if name.startswith('Ice Cavern ')]
 
 # checks that need Dampe (Exclude Dampe Chain)
 DAMPE_CHAIN_LOCATIONS = [
@@ -309,6 +314,11 @@ class Settings(SettingInfos):
         implied = []
         if self.exclude_dampe_chain:
             implied += DAMPE_CHAIN_LOCATIONS
+        if self.ice_cavern_song_at_entrance:
+            # the whole Ice Cavern is junk; only its song counts, and the ROM gives that at the entrance
+            implied += ICE_CAVERN_LOCATIONS
+            if 'Sheik in Ice Cavern' in self.disabled_locations:
+                self.disabled_locations = [location for location in self.disabled_locations if location != 'Sheik in Ice Cavern']
         missing = [location for location in implied if location not in self.disabled_locations]
         if missing:
             self.disabled_locations = list(self.disabled_locations) + missing

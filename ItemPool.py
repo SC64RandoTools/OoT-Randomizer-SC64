@@ -972,6 +972,11 @@ def get_pool_core(world: World) -> tuple[list[str], dict[str, Item]]:
             elif location.type in ("Chest", "NPC", "Collectable", "Cutscene", "BossHeart"):
                 shuffle_item = world.settings.shuffle_base_item_pool
 
+            # Ice Cavern Song at Entrance excludes the whole Ice Cavern, so its own-dungeon items (map,
+            # compass, silver rupees) have no place left there. Nothing needs them, so they are removed.
+            if world.ice_cavern_song_at_entrance and dungeon.name == 'Ice Cavern' and shuffle_setting == 'dungeon':
+                shuffle_setting = 'remove'
+
             # Handle dungeon item.
             if shuffle_setting is not None and dungeon_collection is not None and not shuffle_item:
                 if shuffle_setting in ('remove', 'startwith'):
