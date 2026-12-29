@@ -1115,15 +1115,17 @@ def get_pool_core(world: World) -> tuple[list[str], dict[str, Item]]:
         pool.remove(selected_item)
         pool.extend(get_junk_item())
     if world.settings.ice_cavern_song_at_start:
-        # the song Sheik in Ice Cavern (excluded by this setting) would have taught, given at the start
+        # Sheik in Ice Cavern teaches a random song, and that song is also given at the start, so the
+        # Ice Cavern never needs to be visited for it. The song stays at the location (song locations
+        # must hold a song when songs are shuffled among them), so no song is in the pool twice.
+        location = world.get_location('Sheik in Ice Cavern')
         songs = [item for item in pool if ItemInfo.items[item].type == 'Song']
-        if songs:
+        if songs and location.item is None:
             song = random.choice(songs)
             world.randomized_starting_items[song] = world.randomized_starting_items.get(song, 0) + 1
             pool.remove(song)
-            # a song in its place: with songs on song locations, every song location needs one.
-            # Serenade and Prelude are what excluded song locations get as junk.
-            pool.append('Prelude of Light' if song == 'Serenade of Water' else 'Serenade of Water')
+            world.push_item(location, ItemFactory(song, world))
+            location.locked = True
     for item, count in world.randomized_starting_items.items():
         if item in REWARD_COLORS and count > 0:
             world.hinted_dungeon_reward_locations[item] = None

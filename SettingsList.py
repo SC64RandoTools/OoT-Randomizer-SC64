@@ -4058,13 +4058,13 @@ class SettingInfos:
     ice_cavern_song_at_start = Checkbutton(
         gui_text       = 'Ice Cavern Song at Start',
         gui_tooltip    = '''\
-            Excludes Sheik in Ice Cavern and gives a random song
-            from the item pool at the start instead: it can be
-            played once you have an Ocarina.
+            The song Sheik teaches in the Ice Cavern is given at
+            the start as well: it can be played once you have an
+            Ocarina, and the Ice Cavern never has to be visited
+            for it. No song is in the game twice.
 
-            With songs shuffled among song locations, excluding
-            Sheik in Ice Cavern alone does not work: every song
-            location keeps a song.
+            Excluding Sheik in Ice Cavern alone does not do this:
+            with songs on song locations, it still holds a song.
         ''',
         shared         = True,
     )
