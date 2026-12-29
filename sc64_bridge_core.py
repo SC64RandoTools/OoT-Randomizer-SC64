@@ -706,6 +706,12 @@ class Bridge:
                 spoiler = sc64_tracker_overrides.load_spoiler_for(self.rom_path, self.spoiler_path, file_hash,
                                                                   log=lambda text: None)
                 memory.song_events = sc64_tracker_overrides.song_check_events(spoiler, player or 1) if spoiler else []
+                # the pack's options (bridge, trials, shuffles, tricks) for this seed, set once by its Lua
+                options = sc64_tracker_overrides.settings_block(spoiler, player or 1, log=self.log)
+                if options:
+                    memory.extra[sc64_tracker_overrides.SETTINGS_ADDRESS] = options
+                else:
+                    memory.extra.pop(sc64_tracker_overrides.SETTINGS_ADDRESS, None)
                 memory.apply_found_flags()
             except OSError as e:
                 self.log(f'cannot write the PopTracker overrides: {e}')

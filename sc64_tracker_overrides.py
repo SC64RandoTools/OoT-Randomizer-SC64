@@ -5,7 +5,8 @@ Three kinds of checks can be hidden:
     locations only, so an excluded song location can hold one);
   - junk ones: those holding what the randomizer itself counts as junk (rupees, ammo, recovery hearts,
     ice traps). This uses the spoiler, so what is left in the tracker gives the seed away;
-  - every check in a barren region (the spoiler's ":barren_regions": nothing there is needed to win).
+  - every check in a barren region (the spoiler's ":barren_regions": nothing there is needed to win),
+    but songs, which warp songs make worth getting anyway.
 
 How: install() writes, once per pack version, copies of the pack's location files into PopTracker's
 user-override folder in which every section is only visible if the Lua function sc64_shown() says so,
@@ -40,6 +41,10 @@ MARKER = '.sc64-bridge-generated'
 VISIBILITY_ADDRESS = 0x00800000
 VISIBILITY_SIZE = 0x1000
 VISIBILITY_MAGIC = b'SC64'
+# A second block: the pack's options (settings, tricks) for the seed, from its spoiler log.
+SETTINGS_ADDRESS = 0x00801000
+SETTINGS_SIZE = 0x2000
+SETTINGS_MAGIC = b'SC6O'
 
 SONGS = {
     'Zeldas Lullaby', 'Eponas Song', 'Sarias Song', 'Suns Song', 'Song of Time', 'Song of Storms',
@@ -181,9 +186,10 @@ def checks_to_hide(spoiler, player=1, excluded=True, junk=False, barren=False):
         if isinstance(regions, dict):  # multiworld: one list per world
             regions = regions.get(f'World {player}') or []
         empty = {_area_key(r) for r in regions}
-        for name in locations:
+        for name, entry in locations.items():
             area = location_area(name)
-            if name not in hide and area and _area_key(area) in empty:
+            # songs stay: not needed to win, but warp songs save a lot of walking
+            if name not in hide and area and _area_key(area) in empty and _item(entry) not in SONGS:
                 hide.append(name)
     return hide, keep
 
@@ -406,12 +412,14 @@ local item = ScriptHost:CreateLuaItem()
 item.Name = "SC64 bridge"
 item.CanProvideCodeFunc = function(self, code) return false end
 item.ProvidesCodeFunc = function(self, code) return 0 end
-item.SaveFunc = function(self) return {applied = applied} end
+local settings_seed = nil  -- the seed whose options were set (saved with the state)
+item.SaveFunc = function(self) return {applied = applied, settings_seed = settings_seed} end
 item.LoadFunc = function(self, data)
   applied = {}
   if data and type(data.applied) == "table" then
     for code, n in pairs(data.applied) do applied[code] = n end
   end
+  settings_seed = data and data.settings_seed or nil
   sc64_apply()
 end
 
@@ -470,6 +478,42 @@ if updateCheckFromDataAndFlags then
 end
 
 ScriptHost:AddMemoryWatch("SC64 bridge: hidden checks", SC64_ADDR, SC64_LEN, read_block)
+
+-- The pack's options (bridge, trials, shuffles, tricks, ...) as the seed's spoiler log has them, in the
+-- block at SC64_SETTINGS_ADDR (see settings_block()). Set once per seed: changed by hand later, they stay.
+SC64_SETTINGS_ADDR = 0x%(settings_addr)08X
+SC64_SETTINGS_LEN = 0x%(settings_size)X
+
+local function read_settings(segment)
+  local function b(o) return segment:ReadUInt8(SC64_SETTINGS_ADDR + o) end
+  if not (b(0) == 0x53 and b(1) == 0x43 and b(2) == 0x36 and b(3) == 0x4F) then return end
+  local seed = ""
+  for i = 4, 11 do seed = seed .. string.format("%%02x", b(i)) end
+  if seed == settings_seed then return end
+  local n, o, set = b(12) * 256 + b(13), 14, 0
+  Tracker.BulkUpdate = true
+  for _ = 1, n do
+    local kind, value, len = b(o), b(o + 1), b(o + 2)
+    local code = ""
+    for i = 0, len - 1 do code = code .. string.char(b(o + 3 + i)) end
+    o = o + 3 + len
+    local ok = pcall(function()
+      local obj = Tracker:FindObjectForCode(code)
+      if not obj then return end
+      if kind == 0 then obj.CurrentStage = value
+      elseif kind == 1 then obj.AcquiredCount = value
+      else obj.Active = value ~= 0 end
+      set = set + 1
+    end)
+    if not ok then print("SC64 bridge: cannot set " .. code) end
+  end
+  Tracker.BulkUpdate = false
+  settings_seed = seed
+  rev = rev + 1
+  item:Set("rev", rev)
+  print("SC64 bridge: set " .. set .. " pack options from the spoiler log")
+end
+ScriptHost:AddMemoryWatch("SC64 bridge: pack options", SC64_SETTINGS_ADDR, SC64_SETTINGS_LEN, read_settings)
 
 -- Shows the map for Link's age whenever it changes (the pack itself never switches tabs).
 -- Save context: linkAge is an s32 at 0x8011A5D4 (0 = adult, 1 = child); "ZELDAZ" at 0x8011A5EC
@@ -534,6 +578,8 @@ def static_files(pack, log=print):
     out[BRIDGE_SCRIPT] = LUA_SCRIPT % {
         'addr': 0x80000000 + VISIBILITY_ADDRESS,
         'size': VISIBILITY_SIZE,
+        'settings_addr': 0x80000000 + SETTINGS_ADDRESS,
+        'settings_size': SETTINGS_SIZE,
         'sections': '\n'.join(f'  [{i}] = {_lua_string(code)},' for i, code in sorted(names.items())),
     }
     return out
@@ -768,6 +814,136 @@ def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, s
     out = bytearray(VISIBILITY_MAGIC + struct.pack('>H', len(entries)))
     for sid, (count, full, mask) in entries:
         out += struct.pack('>HBBI', sid, min(count, 255), int(full), mask)
+    return bytes(out)
+
+
+# ------------------------------------------------------------------ pack options
+
+def _on(value):
+    return value not in (None, False, 'off', 'vanilla', [], '')
+
+
+def _stage(value, stages):
+    return stages.index(value) if value in stages else None
+
+
+def _keys_out_of_dungeon(value):
+    """The pack's "Shuffle ... Keys": keys anywhere, not just in their dungeon; None: the pack has no stage
+    for it (keys removed, say)."""
+    if value in ('vanilla', 'dungeon'):
+        return 0
+    if value in ('keysanity', 'any_dungeon', 'overworld', 'regional'):
+        return 1
+    return None
+
+
+def pack_options(settings, trick_codes=()):
+    """[(code, kind, value)]: the pack's options for the spoiler's settings. kind 0: progressive (stage),
+    1: consumable (count), 2: toggle. Settings the spoiler leaves out, or the pack cannot show, are left
+    as they are."""
+    out = []
+
+    def add(code, kind, value):
+        if value is not None:
+            out.append((code, kind, int(value)))
+
+    g = settings.get
+    forest = g('open_forest')
+    add('setting_forest', 0, 2 if forest is True else 0 if forest is False else _stage(forest, ['closed', 'closed_deku', 'open']))
+    add('setting_kak', 0, _stage(g('open_kakariko'), ['open', 'zelda', 'closed']))
+    door = g('open_door_of_time')
+    if door is not None:
+        add('setting_door', 0, 0 if door in (False, 'closed') else 1)
+    add('setting_fountain', 0, _stage(g('zora_fountain'), ['closed', 'adult', 'open']))
+    add('setting_gerudo', 0, _stage(g('gerudo_fortress'), ['normal', 'fast', 'open']))
+    bridge = g('bridge')
+    add('setting_bridge', 0, _stage(bridge, ['open', 'vanilla', 'stones', 'medallions', 'dungeons', 'tokens']))
+    amount = {'stones': 'bridge_stones', 'medallions': 'bridge_medallions', 'dungeons': 'bridge_rewards',
+              'tokens': 'bridge_tokens'}.get(bridge)
+    if amount and isinstance(g(amount), int):
+        add('setting_bridge_amount', 1, g(amount))
+    if isinstance(g('big_poe_count'), int):
+        add('setting_poes_amount', 1, g('big_poe_count'))
+    if isinstance(g('trials'), int) and not g('trials_random'):
+        add('setting_trials', 1, g('trials'))
+    add('setting_age', 0, _stage(g('starting_age'), ['child', 'adult']))
+    add('setting_entrance_interiors', 0, _stage(g('shuffle_interior_entrances'), ['off', 'simple', 'all']))
+    for code, key in (('setting_entrance_grottos', 'shuffle_grotto_entrances'),
+                      ('setting_entrance_dungeons', 'shuffle_dungeon_entrances'),
+                      ('setting_entrance_overworld', 'shuffle_overworld_entrances'),
+                      ('setting_entrance_gv_river', 'shuffle_gerudo_valley_river_exit'),
+                      ('setting_entrance_owl', 'owl_drops'),
+                      ('setting_entrance_warpsong', 'warp_songs'),
+                      ('setting_shopsanity', 'shopsanity'),
+                      ('setting_scrub_shuffle', 'shuffle_scrubs'),
+                      ('setting_cowsanity', 'shuffle_cows'),
+                      ('setting_shuffle_sword1', 'shuffle_kokiri_sword'),
+                      ('setting_shuffle_ocarinas', 'shuffle_ocarinas'),
+                      ('setting_shuffle_card', 'shuffle_gerudo_card'),
+                      ('setting_shuffle_beans', 'shuffle_beans'),
+                      ('setting_shuffle_merchants', 'shuffle_expensive_merchants'),
+                      ('setting_shuffle_frogs', 'shuffle_frog_song_rupees'),
+                      ('setting_zelda', 'skip_child_zelda'),
+                      ('setting_masks', 'complete_mask_quest'),
+                      ('setting_plant_beans', 'plant_beans'),
+                      ('setting_blue_fire_arrows', 'blue_fire_arrows'),
+                      ('setting_skulltulas_sun', 'logic_no_night_tokens_without_suns_song')):
+        if key in settings:
+            add(code, 0, int(_on(g(key))))
+    if 'mix_entrance_pools' in settings:
+        add('setting_entrance_mixed', 0, 0 if not g('mix_entrance_pools') else None)
+    chus = g('free_bombchu_drops', g('bombchus_in_logic'))
+    if chus is not None:
+        add('setting_logic_chus', 0, int(bool(chus)))
+    # the Tokensanity item has no code of its own: its first stage's code finds it
+    add('setting_tokens_off', 0, _stage(g('tokensanity'), ['off', 'dungeons', 'overworld', 'all']))
+    if 'shuffle_child_trade' in settings or 'shuffle_weird_egg' in settings:
+        egg = g('shuffle_weird_egg')
+        if egg is None:
+            egg = 'Weird Egg' in (g('shuffle_child_trade') or [])
+        add('setting_shuffle_egg', 0, int(bool(egg)))
+    add('setting_shuffle_smallkeys', 0, _keys_out_of_dungeon(g('shuffle_smallkeys')))
+    add('setting_shuffle_hideoutkeys', 0, _keys_out_of_dungeon(g('shuffle_hideoutkeys')))
+    add('setting_shuffle_bosskeys', 0, _keys_out_of_dungeon(g('shuffle_bosskeys')))
+    add('setting_shuffle_ganon_bosskey', 0, _keys_out_of_dungeon(g('shuffle_ganon_bosskey')))
+    add('setting_damage', 0, _stage(g('damage_multiplier'), ['half', 'normal', 'double', 'quadruple', 'ohko']))
+    if 'allowed_tricks' in settings:
+        allowed = set(g('allowed_tricks') or [])
+        for code in trick_codes:
+            add(code, 2, int(code in allowed))
+    return out
+
+
+def pack_trick_codes(pack):
+    """The codes of the pack's trick toggles (items/tricks.json), which are the randomizer's trick names."""
+    try:
+        items = parse_jsonc((pack.read('items/tricks.json') or b'[]').decode('utf-8-sig'))
+    except ValueError:
+        return []
+    return [c for c in ((it.get('codes') or '').split(',')[0].strip() for it in items) if c.startswith('logic_')]
+
+
+def settings_block(spoiler, player=1, log=print):
+    """The memory block with the pack's options for the seed of the spoiler log (empty without one)."""
+    if not spoiler:
+        return b''
+    settings = spoiler.get('settings', {})
+    if f'World {player}' in settings:
+        settings = settings[f'World {player}']
+    pack = find_pack()
+    options = pack_options(settings, pack_trick_codes(pack) if pack else ())
+    import hashlib
+    seed = hashlib.sha1(f'{spoiler.get(":seed")}|{spoiler.get(":settings_string")}|{player}'.encode()).digest()[:8]
+    out = bytearray(SETTINGS_MAGIC + seed + struct.pack('>H', 0))
+    count = 0
+    for code, kind, value in options:
+        raw = code.encode('ascii')
+        if len(out) + 3 + len(raw) > SETTINGS_SIZE:
+            log('too many pack options for the block; the rest stay as they are')
+            break
+        out += bytes([kind, max(0, min(value, 255)), len(raw)]) + raw
+        count += 1
+    out[12:14] = struct.pack('>H', count)
     return bytes(out)
 
 
