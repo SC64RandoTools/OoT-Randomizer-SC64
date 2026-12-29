@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OoTR Live-Karte</title>
+<style>
+  :root { color-scheme: dark; --bg: #16181d; --panel: #20232a; --line: #343842; --text: #e6e6e6; --dim: #9aa0aa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 12px;
+           background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                 padding: 4px 12px; cursor: pointer; font: inherit; }
+  .tabs button.active { background: #2f6feb; border-color: #2f6feb; }
+  label.opt { color: var(--dim); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #status { margin-left: auto; color: var(--dim); font-size: 13px; }
+  #status.live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                         background: #20ff20; margin-right: 6px; vertical-align: 1px; }
+  #status.stale::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                          background: #cf1010; margin-right: 6px; vertical-align: 1px; }
+  main { padding: 8px; }
+  #mapwrap { position: relative; max-width: 2750px; margin: 0 auto; user-select: none; }
+  #mapwrap img { display: block; width: 100%; height: auto; }
+  .pin { position: absolute; transform: translate(-50%, -50%); border: solid #000; cursor: pointer; padding: 0; }
+  .pin:hover { outline: 2px solid #fff; z-index: 2; }
+  #popup { position: absolute; z-index: 10; min-width: 220px; max-width: 360px; background: var(--panel);
+           border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 24px #0008; }
+  #popup h2 { font-size: 14px; margin: 0 0 6px; }
+  #popup ul { list-style: none; margin: 0; padding: 0; }
+  #popup li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+  #popup li .dot { width: 10px; height: 10px; border-radius: 2px; flex: none; border: 1px solid #000; }
+  #popup li .n { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+  #popup li.done { color: var(--dim); text-decoration: line-through; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; color: var(--dim);
+            font-size: 13px; padding: 8px; }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px;
+                         border: 1px solid #000; background: var(--c); vertical-align: -1px; }
+  #error { color: #ff8080; white-space: pre-wrap; padding: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OoTR Live-Karte</h1>
+  <div class="tabs" id="tabs"></div>
+  <label class="opt"><input type="checkbox" id="hideDone"> Erledigte ausblenden</label>
+  <label class="opt"><input type="checkbox" id="followAge" checked> Folgt Links Alter</label>
+  <span id="status">Lade…</span>
+</header>
+<main>
+  <div id="mapwrap"><img id="mapimg" alt=""></div>
+  <div class="legend">
+    <span style="--c:#20ff20">erreichbar</span>
+    <span style="--c:#cf1010">nicht erreichbar</span>
+    <span style="--c:#ffff20">nur mit Sequence Break</span>
+    <span style="--c:#3040ff">ansehbar</span>
+    <span style="--c:#ff9f20">gemischt</span>
+    <span style="--c:#3f3f3f">erledigt</span>
+  </div>
+  <div id="error"></div>
+</main>
+<script src="vendor/wasmoon.js"></script>
+<script src="livemap.js"></script>
+</body>
+</html>

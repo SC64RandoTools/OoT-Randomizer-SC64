@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 import sc64_bridge_core as core
+import sc64_livemap_upload
 
 APP_NAME = 'SC64 PopTracker Bridge'
 
@@ -156,8 +157,21 @@ class App:
             row=0, column=3, padx=(5, 0))
         self.show_spoiler()
 
+        livemap_row = ttk.Frame(main)
+        livemap_row.grid(row=8, column=0, columnspan=3, sticky='ew', pady=(2, 0))
+        livemap_row.columnconfigure(2, weight=1)
+        self.livemap_var = tk.BooleanVar(value=self.settings.get('livemap', False))
+        ttk.Checkbutton(livemap_row, text='Live map:', variable=self.livemap_var).grid(row=0, column=0, sticky='w')
+        ttk.Label(livemap_row, text='URL').grid(row=0, column=1, sticky='w', padx=(5, 0))
+        self.livemap_url_var = tk.StringVar(value=self.settings.get('livemap_url', ''))
+        ttk.Entry(livemap_row, textvariable=self.livemap_url_var).grid(row=0, column=2, sticky='ew', padx=5)
+        ttk.Label(livemap_row, text='Key').grid(row=0, column=3, sticky='w')
+        self.livemap_key_var = tk.StringVar(value=self.settings.get('livemap_key', ''))
+        ttk.Entry(livemap_row, textvariable=self.livemap_key_var, show='*', width=18).grid(
+            row=0, column=4, sticky='w', padx=(5, 0))
+
         bottom = ttk.Frame(main)
-        bottom.grid(row=8, column=0, columnspan=3, sticky='ew', pady=(5, 0))
+        bottom.grid(row=9, column=0, columnspan=3, sticky='ew', pady=(5, 0))
         hint = 'In PopTracker, load an OoTR pack and click "Lua" so it turns yellow (waiting) or green.'
         ttk.Label(bottom, text=hint, foreground='#666666').pack(side='left')
         self.autostart_var = tk.BooleanVar(value=self.settings.get('autostart', False))
@@ -304,7 +318,16 @@ class App:
         if not port:
             messagebox.showerror(APP_NAME, 'No serial port selected. Is the SummerCart64 plugged in?')
             return
-        self.settings.update(rom=rom, port=port, verbose=self.verbose_var.get())
+        livemap_url, livemap_key = self.livemap_url_var.get().strip(), self.livemap_key_var.get().strip()
+        extensions = []
+        if self.livemap_var.get():
+            if not livemap_url.startswith(('https://', 'http://')) or not livemap_key:
+                messagebox.showerror(APP_NAME, 'For the live map, enter its address (https://...) and key, '
+                                               'or untick "Live map".')
+                return
+            extensions.append(sc64_livemap_upload.LiveMapUploader(livemap_url, livemap_key))
+        self.settings.update(rom=rom, port=port, verbose=self.verbose_var.get(), livemap=self.livemap_var.get(),
+                             livemap_url=livemap_url, livemap_key=livemap_key)
         try:
             save_settings(self.settings)
         except OSError:
@@ -314,7 +337,8 @@ class App:
             on_log=lambda text, verbose: self.events.put(('log', text, verbose)),
             on_status=lambda key, value: self.events.put(('status', key, value)),
             hide_excluded=self.hide_excluded_var.get(), hide_junk=self.hide_junk_var.get(),
-            spoiler_path=self.spoiler_var.get() or None, hide_barren=self.hide_barren_var.get())
+            spoiler_path=self.spoiler_var.get() or None, hide_barren=self.hide_barren_var.get(),
+            extensions=extensions)
         self.bridge.start()
         self.start_button.configure(text='Stop')
 
