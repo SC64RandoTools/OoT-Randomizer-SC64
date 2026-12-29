@@ -1121,7 +1121,9 @@ def get_pool_core(world: World) -> tuple[list[str], dict[str, Item]]:
             song = random.choice(songs)
             world.randomized_starting_items[song] = world.randomized_starting_items.get(song, 0) + 1
             pool.remove(song)
-            pool.extend(get_junk_item())
+            # a song in its place: with songs on song locations, every song location needs one.
+            # Serenade and Prelude are what excluded song locations get as junk.
+            pool.append('Prelude of Light' if song == 'Serenade of Water' else 'Serenade of Water')
     for item, count in world.randomized_starting_items.items():
         if item in REWARD_COLORS and count > 0:
             world.hinted_dungeon_reward_locations[item] = None
