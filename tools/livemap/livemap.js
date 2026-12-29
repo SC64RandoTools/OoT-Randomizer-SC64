@@ -19,6 +19,7 @@ const LEVEL_COLORS = { 0: '#cf1010', 1: '#ff9f20', 3: '#3040ff', 5: '#ffff20', 6
 const MAP_LABELS = { child: 'Kind', adult: 'Erwachsen' };
 
 const $ = (id) => document.getElementById(id);
+let items = {};
 let lua, view = null, currentMap = null, lastHintTab = null, lastStamp = null, lastUpdate = 0, openPopup = null;
 
 function setStatus(text, cls) {
@@ -60,6 +61,7 @@ function showPopup(loc, pinEl) {
   h.textContent = loc.full;
   box.appendChild(h);
   const ul = document.createElement('ul');
+  const showItems = $('showItems').checked;
   for (const s of Array.isArray(loc.sections) ? loc.sections : []) {
     const li = document.createElement('li');
     const dot = document.createElement('span');
@@ -76,6 +78,21 @@ function showPopup(loc, pinEl) {
     }
     if (s.level === 7) li.className = 'done';
     ul.appendChild(li);
+    const here = showItems ? items[`${loc.full}/${s.name}`.toLowerCase()] : null;
+    for (const [check, item] of Array.isArray(here) ? here : []) {
+      const it = document.createElement('li');
+      it.className = 'item' + (s.level === 7 ? ' done' : '');
+      const what = document.createElement('span');
+      what.textContent = item;
+      it.appendChild(what);
+      if (here.length > 1 || check !== s.name) {
+        const where = document.createElement('span');
+        where.className = 'check';
+        where.textContent = check;
+        it.appendChild(where);
+      }
+      ul.appendChild(it);
+    }
   }
   box.appendChild(ul);
   const wrap = $('mapwrap');
@@ -155,6 +172,7 @@ async function poll() {
       const state = await res.json();
       if (state.stamp !== lastStamp) {
         lastStamp = state.stamp;
+        items = state.items && typeof state.items === 'object' && !Array.isArray(state.items) ? state.items : {};
         lastUpdate = state.time || Date.now() / 1000;
         lua.global.get('__set_memory')(JSON.stringify(state.regions || []));
         refresh();
@@ -188,6 +206,7 @@ async function boot() {
     refresh();
     window.addEventListener('resize', render);
     $('hideDone').onchange = render;
+    $('showItems').onchange = closePopup;
     $('followAge').onchange = () => {
       if ($('followAge').checked && lastHintTab) currentMap = lastHintTab.toLowerCase();
       render();

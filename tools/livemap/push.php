@@ -40,10 +40,34 @@ foreach ($in['regions'] as $r) {
     $regions[] = [$r[0], strtolower($r[1])];
 }
 
+// what the spoiler log puts at each check: {"location/section": [[check, item], ...]}
+$items = [];
+if (isset($in['items'])) {
+    if (!is_array($in['items']) || count($in['items']) > 1000) {
+        http_response_code(400);
+        exit('{"error":"bad items"}');
+    }
+    foreach ($in['items'] as $section => $list) {
+        if (!is_string($section) || strlen($section) > 200 || !is_array($list) || count($list) > 32) {
+            http_response_code(400);
+            exit('{"error":"bad items"}');
+        }
+        foreach ($list as $pair) {
+            if (!is_array($pair) || count($pair) !== 2 || !is_string($pair[0]) || !is_string($pair[1])
+                    || strlen($pair[0]) > 200 || strlen($pair[1]) > 200) {
+                http_response_code(400);
+                exit('{"error":"bad items"}');
+            }
+        }
+        $items[$section] = array_values($list);
+    }
+}
+
 $out = json_encode([
     'stamp' => bin2hex(random_bytes(8)),
     'time' => time(),
     'regions' => $regions,
+    'items' => (object) $items,
 ]);
 
 $dir = __DIR__ . '/data';

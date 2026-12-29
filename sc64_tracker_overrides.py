@@ -561,6 +561,25 @@ def install(log=print):
 
 # ------------------------------------------------------------------ what to hide
 
+def _candidate_sections(files, table, check):
+    """(locations file, section key, chest flag or None) for each pack file that has a section for
+    the randomizer location check, in file order."""
+    name = ALIASES.get(check, check).lower()
+    flag = chest_flag(check)
+    key = None
+    if flag in table:  # an auto-tracked chest: its section is the one the chest table names
+        _, lname, sname = table[flag]
+        key = (lname.lower(), sname.lower())
+    for locs in files.values():
+        k = key if key in locs.sections else None
+        if k is None:  # not auto-tracked, or the table names a section the pack no longer has
+            k = locs.first_section(name) if name in locs.locations else locs.by_name.get(name)
+            flag_here = None
+        else:
+            flag_here = flag
+        if k is not None:
+            yield locs, k, flag_here
+
 def empty_block():
     return VISIBILITY_MAGIC + bytes(2)
 
@@ -587,21 +606,9 @@ def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, barren=F
 
     missing = []
     for check in hide:
-        name = ALIASES.get(check, check).lower()
-        flag = chest_flag(check)
-        key = None
-        if flag in table:  # an auto-tracked chest: its section is the one the chest table names
-            _, lname, sname = table[flag]
-            key = (lname.lower(), sname.lower())
         found = None
-        for locs in files.values():
-            k = key if key in locs.sections else None
-            if k is None:  # not auto-tracked, or the table names a section the pack no longer has
-                k = locs.first_section(name) if name in locs.locations else locs.by_name.get(name)
-                flag_here = None
-            else:
-                flag_here = flag
-            if k is not None and take(locs, k):
+        for locs, k, flag_here in _candidate_sections(files, table, check):
+            if take(locs, k):
                 found = (locs.sections[k], flag_here)
                 break
         if found is None:
@@ -621,6 +628,50 @@ def hidden_sections(spoiler, pack, player=1, excluded=True, junk=False, barren=F
     log(f'hiding {sum(counts.values())} checks in the tracker ({what})'
         + (f'; still shown (a boss, or not in the pack): {", ".join(missing)}' if missing else ''))
     return result
+
+
+def section_items(spoiler, pack, player=1, log=print):
+    """{"location/section" (pack names, lower case): [[check, item], ...]}: what the spoiler log puts
+    at the checks of each pack section, for showing it on the live map. In a multiworld, an item for
+    another player is "item (Pn)"."""
+    locations = spoiler.get('locations', {})
+    if f'World {player}' in locations:
+        locations = locations[f'World {player}']
+    files = _load_locations(pack, log)
+    table = parse_chest_table((pack.read(CHEST_TABLE) or b'').decode('utf-8-sig'))
+    out = {}
+    section_of = {}
+    unplaced = []
+    for check, entry in locations.items():
+        item = _item(entry)
+        if not isinstance(item, str):
+            continue
+        if isinstance(entry, dict) and entry.get('player') not in (None, player):
+            item = f'{item} (P{entry["player"]})'
+        for locs, k, _ in _candidate_sections(files, table, check):
+            _, code = locs.sections[k]
+            section_of[check] = code[1:].lower()
+            out.setdefault(section_of[check], []).append([check, item])
+            break
+        else:
+            unplaced.append((check, item))
+    # the pack has no checks for boss heart containers: show them with the boss
+    # ("Deku Tree Queen Gohma Heart" with "Queen Gohma")
+    for check, item in unplaced:
+        boss = next((other for other in section_of if other != check and other in check), None)
+        if boss is not None and check.endswith(' Heart'):
+            out[section_of[boss]].append([check, item])
+    return out
+
+
+def load_spoiler_for(rom_path, spoiler_file=None, file_hash=None, log=print):
+    """The spoiler log chosen by hand, else the one next to the ROM; None if there is none for this seed."""
+    spoiler = _load_spoiler(spoiler_file, file_hash, log) if spoiler_file else None
+    if spoiler is None:
+        auto = spoiler_path(rom_path)
+        if auto:
+            spoiler = _load_spoiler(auto, file_hash, log)
+    return spoiler
 
 
 def visibility_block(rom_path, player=1, excluded=True, junk=False, log=print, spoiler_file=None, file_hash=None,

@@ -4,6 +4,8 @@ The live map runs the PopTracker pack's own scripts in the browser, so it needs 
 PopTracker reads: the save context, the start of the randomizer payload (settings, auto-tracker
 context) and the bridge's extra blocks (hidden checks). An upload happens when that memory changed,
 and every HEARTBEAT seconds anyway so the page can tell the bridge is still running.
+With a spoiler log for the seed, the uploads also say what is at each check of the pack, so the
+page can show it (for someone guiding the player).
 Uploads run on their own thread, so a slow server never holds up the bridge.
 """
 import json
@@ -13,6 +15,7 @@ import urllib.error
 import urllib.request
 
 import sc64_bridge_core as core
+import sc64_tracker_overrides
 
 CHECK_INTERVAL = 1.0
 HEARTBEAT = 15.0
@@ -54,6 +57,8 @@ class LiveMapUploader(core.BridgeExtension):
         self.stop_flag = False
         self.thread = None
         self.failing = False
+        self.items = None       # {"location/section": [[check, item], ...]} from the spoiler log
+        self.items_for = None   # (ROM, spoiler log, seed) the items are for
 
     def started(self, bridge):
         self.bridge = bridge
@@ -66,14 +71,40 @@ class LiveMapUploader(core.BridgeExtension):
         if now < self.next_check or self.bridge is None or self.bridge._memory is None:
             return
         self.next_check = now + CHECK_INTERVAL
-        regions = snapshot(self.bridge._memory)
+        memory = self.bridge._memory
+        items_for = (self.bridge.rom_path, self.bridge.spoiler_path, bytes(memory.payload[:0x40]))
+        if items_for != self.items_for:
+            self.items_for = items_for
+            self.items = None
+            threading.Thread(target=self._load_items, args=(items_for, memory.payload), daemon=True).start()
+        regions = snapshot(memory)
         if regions == self.last and now - self.last_sent < HEARTBEAT:
             return
         self.last = regions
         self.last_sent = now
         with self.cond:
-            self.pending = json.dumps({'regions': regions}).encode()
+            body = {'regions': regions}
+            if self.items is not None:
+                body['items'] = self.items
+            self.pending = json.dumps(body).encode()
             self.cond.notify()
+
+    def _load_items(self, items_for, payload):
+        rom_path, spoiler_file, _ = items_for
+        player, file_hash = core.payload_identity(payload)
+        try:
+            spoiler = sc64_tracker_overrides.load_spoiler_for(rom_path, spoiler_file, file_hash, log=lambda text: None)
+            pack = sc64_tracker_overrides.find_pack() if spoiler else None
+            items = sc64_tracker_overrides.section_items(spoiler, pack, player or 1, log=lambda text: None) \
+                if pack else {}
+        except Exception as e:  # never break the uploads over this
+            self.bridge.log(f'live map: cannot read the items from the spoiler log: {e}')
+            items = {}
+        if items_for == self.items_for:
+            self.items = items
+            self.last = None  # upload them with the next check
+            if items:
+                self.bridge.log(f'live map: showing the items of {sum(map(len, items.values()))} checks')
 
     def stopped(self):
         with self.cond:

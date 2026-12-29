@@ -27,13 +27,17 @@
   .pin { position: absolute; transform: translate(-50%, -50%); border: solid #000; cursor: pointer; padding: 0; }
   .pin:hover { outline: 2px solid #fff; z-index: 2; }
   #popup { position: absolute; z-index: 10; min-width: 220px; max-width: 360px; background: var(--panel);
-           border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 24px #0008; }
+           border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 24px #0008;
+           max-height: 70vh; overflow-y: auto; }
   #popup h2 { font-size: 14px; margin: 0 0 6px; }
   #popup ul { list-style: none; margin: 0; padding: 0; }
   #popup li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
   #popup li .dot { width: 10px; height: 10px; border-radius: 2px; flex: none; border: 1px solid #000; }
   #popup li .n { margin-left: auto; color: var(--dim); font-variant-numeric: tabular-nums; }
   #popup li.done { color: var(--dim); text-decoration: line-through; }
+  #popup li.item { padding: 0 0 2px 18px; color: #ffd76a; flex-wrap: wrap; gap: 0 8px; }
+  #popup li.item.done { color: var(--dim); }
+  #popup li.item .check { color: var(--dim); font-size: 12px; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; color: var(--dim);
             font-size: 13px; padding: 8px; }
   .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px;
@@ -46,6 +50,7 @@
   <h1>OoTR Live-Karte</h1>
   <div class="tabs" id="tabs"></div>
   <label class="opt"><input type="checkbox" id="hideDone"> Erledigte ausblenden</label>
+  <label class="opt"><input type="checkbox" id="showItems" checked> Items aus dem Spoiler zeigen</label>
   <label class="opt"><input type="checkbox" id="followAge" checked> Folgt Links Alter</label>
   <span id="status">Lade…</span>
 </header>
