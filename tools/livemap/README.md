@@ -27,6 +27,7 @@ Only the `ootrando_overworldmap_hamsda_coavins` pack (variant "Map Tracker") is 
 
    ```nginx
    location /navigator/ {
+       index index.html;
        auth_basic "OoT Navigator";
        auth_basic_user_file /etc/nginx/navigator.htpasswd;
        location ~ \.php$ {
