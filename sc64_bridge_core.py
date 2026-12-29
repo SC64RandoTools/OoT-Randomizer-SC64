@@ -40,6 +40,11 @@ RECONNECT_INTERVAL = 3.0
 SAVE_REQUEST_INTERVAL = 2.0
 SAVE_REQUEST_AFTER_ITEM = 0.5
 HELLO_INTERVAL = 1.5
+# A ROM without packet 0x10 answers it with a protocol reset right away. A reset this soon after a
+# save request is taken as that; later ones have other causes (and the bridge just connects again).
+SAVE_REQUEST_RESET_WINDOW = 1.5
+# branch ids (version.py's branch_identifier) of ROMs known to answer packet 0x10
+SAVE_REQUEST_BRANCHES = (0x5C,)
 # The SC64 keeps a packet for the N64 for 1 s and drops it (reporting a 'G' packet) if the N64 has not
 # picked it up by then. A packet without a 'G' after this long has been delivered.
 DELIVERY_TIMEOUT = 1.25
@@ -692,6 +697,8 @@ class Bridge:
         state = 'init'
         next_save_request = None
         save_request_unsupported = False
+        save_request_supported = False   # known from the ROM's handshake
+        last_save_request = 0.0
         segments_seen = set()
         self._sender = sender = RomSender(link)
         for ext in self.extensions:
@@ -711,6 +718,7 @@ class Bridge:
                     next_save_request = now + SAVE_REQUEST_INTERVAL
                 elif now >= next_save_request:
                     sender.put(REQUEST_SAVE_PACKET, key='save')
+                    last_save_request = now
                     self.debug('requested save')
                     segments_seen = set()
                     next_save_request = now + SAVE_REQUEST_INTERVAL
@@ -741,6 +749,9 @@ class Bridge:
                     if data[:4] == b'OoTR':
                         self.log(describe(data))
                         self._check_rom(memory, data)
+                        save_request_supported = data[8] in SAVE_REQUEST_BRANCHES
+                        if save_request_supported:
+                            save_request_unsupported = False
                         sender.clear()
                         progressive = int(any(ext.progressive_items for ext in self.extensions))
                         sender.put(b'MW' + bytes([PROTOCOL_VERSION, 1, progressive]) + bytes(11), key='hello')
@@ -749,10 +760,14 @@ class Bridge:
                         for ext in self.extensions:
                             ext.rom_connected(data[:16])
                     elif data == RESET_PACKET:
-                        if state == 'mw' and memory.in_game and next_save_request is not None:
+                        if (state == 'mw' and memory.in_game and not save_request_supported
+                                and not save_request_unsupported
+                                and time.time() - last_save_request < SAVE_REQUEST_RESET_WINDOW):
                             # a ROM without packet 0x10 resets the protocol when it sees one
                             save_request_unsupported = True
                             self.log('this ROM cannot send its save on request; tracking updates on file load only')
+                        else:
+                            self.debug('the ROM reset the protocol; connecting again')
                         state = 'init'
                         sender.clear()
                         self.status('rom', 'waiting')
