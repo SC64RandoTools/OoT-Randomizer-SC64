@@ -8,8 +8,9 @@ Where the data comes from:
   - save context (0x8011A5D0, 0x1450 bytes): sent by the ROM on file load and whenever the bridge
     asks for it (packet 0x10, every couple of seconds while in game);
   - randomizer payload (0x80400000 onwards: settings, auto-tracker context): read from the ROM file;
-  - chests opened in the current scene: set from the ROM's "item sent" packets right away, since the
-    game only copies the current scene's flags into the save context when the scene is left.
+  - chests opened and collectibles (freestanding items) taken in the current scene: set from the
+    ROM's "item sent" packets right away, since the game only copies the current scene's flags into
+    the save context when the scene is left.
 Everything else reads as zero.
 
 Serial access uses pyserial when available (needed on Windows) and falls back to termios on Linux/macOS.
@@ -62,6 +63,9 @@ SAVE_CONTEXT = 0x0011A5D0  # addresses as PopTracker sends them: RAM address - 0
 SAVE_CONTEXT_SIZE = 0x1450
 SCENE_FLAGS = SAVE_CONTEXT + 0x0D4
 SCENE_FLAGS_SIZE = 0x1C
+SCENE_COUNT = 101          # scene flag entries in the save context
+# offset of the flag word in a scene's saved flags, by item-sent location type (OVR_* in get_items.h)
+FOUND_FLAG_WORDS = {1: 0x00, 2: 0x0C}  # chest, collectible
 PAYLOAD_RAM = 0x00400000
 PAYLOAD_ROM = 0x03480000   # virtual ROM address of the randomizer payload
 PAYLOAD_MAX = 0x00100000
@@ -409,17 +413,19 @@ class Memory:
         self.payload = payload
         self.save = bytearray(SAVE_CONTEXT_SIZE)
         self.in_game = False
-        self.opened_chests = set()   # (scene, flag) from item-sent packets this session
+        # (scene, word, flag) from item-sent packets this session: the game copies the current scene's
+        # chest and collectible flags into the save context only when the scene is left
+        self.found_flags = set()
         self.extra = {}              # address -> bytes served besides the game (the tracker's hidden checks)
 
     def clear_save(self):
         self.save = bytearray(SAVE_CONTEXT_SIZE)
         self.in_game = False
-        self.opened_chests.clear()
+        self.found_flags.clear()
 
-    def apply_chests(self):
-        for scene, flag in self.opened_chests:
-            off = SCENE_FLAGS - SAVE_CONTEXT + scene * SCENE_FLAGS_SIZE  # chest flags are the first word
+    def apply_found_flags(self):
+        for scene, word, flag in self.found_flags:
+            off = SCENE_FLAGS - SAVE_CONTEXT + scene * SCENE_FLAGS_SIZE + word
             word = int.from_bytes(self.save[off:off + 4], 'big') | (1 << flag)
             self.save[off:off + 4] = word.to_bytes(4, 'big')
 
@@ -800,16 +806,17 @@ class Bridge:
                                 self.log('file loaded, tracking')
                                 self.status('game', 'in game')
                             memory.in_game = True
-                            memory.apply_chests()
+                            memory.apply_found_flags()
                             if not missing:
                                 for ext in self.extensions:
                                     ext.save_loaded(bytes(memory.save), first)
                     elif data[0] == 0x03:
                         self.log(describe(data))
                         scene, ltype, flag = data[1], data[2], int.from_bytes(data[5:9], 'big')
-                        if ltype == 1 and flag < 32:
-                            memory.opened_chests.add((scene, flag))
-                            memory.apply_chests()
+                        word = FOUND_FLAG_WORDS.get(ltype)
+                        if word is not None and flag < 32 and scene < SCENE_COUNT:
+                            memory.found_flags.add((scene, word, flag))
+                            memory.apply_found_flags()
                         next_save_request = time.time() + SAVE_REQUEST_AFTER_ITEM
                         for ext in self.extensions:
                             ext.item_found(int.from_bytes(data[1:9], 'big'), int.from_bytes(data[9:11], 'big'), data[11])
