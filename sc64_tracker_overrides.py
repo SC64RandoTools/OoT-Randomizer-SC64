@@ -46,6 +46,17 @@ SONGS = {
     'Minuet of Forest', 'Bolero of Fire', 'Serenade of Water', 'Requiem of Spirit',
     'Nocturne of Shadow', 'Prelude of Light',
 }
+# Bit of each song in the quest items word of the save context (0xA4).
+SONG_QUEST_BITS = {
+    'Minuet of Forest': 6, 'Bolero of Fire': 7, 'Serenade of Water': 8, 'Requiem of Spirit': 9,
+    'Nocturne of Shadow': 10, 'Prelude of Light': 11, 'Zeldas Lullaby': 12, 'Eponas Song': 13,
+    'Sarias Song': 14, 'Suns Song': 15, 'Song of Time': 16, 'Song of Storms': 17,
+}
+# Song checks the randomizer marks only by giving the song there: nothing else in the save says the
+# check is done, and the pack looks for the vanilla event flag (event word, bit) instead.
+SONG_CHECK_EVENTS = {
+    'Song from Royal Familys Tomb': (0x5, 0xA),
+}
 # The file select icons, by index (Spoiler.HASH_ICONS): the spoiler log names them, the ROM numbers them.
 HASH_ICONS = [
     'Deku Stick', 'Deku Nut', 'Bow', 'Slingshot', 'Fairy Ocarina', 'Bombchu', 'Longshot', 'Boomerang',
@@ -661,6 +672,22 @@ def section_items(spoiler, pack, player=1, log=print):
         boss = next((other for other in section_of if other != check and other in check), None)
         if boss is not None and check.endswith(' Heart'):
             out[section_of[boss]].append([check, item])
+    return out
+
+
+def song_check_events(spoiler, player=1):
+    """[(event word, bit, quest bit)]: set the event flag once the save has the song at that check."""
+    locations = spoiler.get('locations', {})
+    if f'World {player}' in locations:
+        locations = locations[f'World {player}']
+    out = []
+    for name, (word, bit) in SONG_CHECK_EVENTS.items():
+        entry = locations.get(name)
+        if isinstance(entry, dict) and entry.get('player') not in (None, player):
+            continue  # a song for another player: this save never gets it
+        quest = SONG_QUEST_BITS.get(_item(entry))
+        if quest is not None:
+            out.append((word, bit, quest))
     return out
 
 

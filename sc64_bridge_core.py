@@ -63,7 +63,9 @@ SAVE_CONTEXT = 0x0011A5D0  # addresses as PopTracker sends them: RAM address - 0
 SAVE_CONTEXT_SIZE = 0x1450
 SCENE_FLAGS = SAVE_CONTEXT + 0x0D4
 SCENE_FLAGS_SIZE = 0x1C
-SCENE_COUNT = 101          # scene flag entries in the save context
+SCENE_COUNT = 101
+QUEST_ITEMS = 0xA4         # offset of the quest items word in the save context
+EVENT_FLAGS = 0xED4        # offset of the event flags (16-bit words)          # scene flag entries in the save context
 # offset of the flag word in a scene's saved flags, by item-sent location type (OVR_* in get_items.h)
 FOUND_FLAG_WORDS = {1: 0x00, 2: 0x0C}  # chest, collectible
 PAYLOAD_RAM = 0x00400000
@@ -417,6 +419,9 @@ class Memory:
         # chest and collectible flags into the save context only when the scene is left
         self.found_flags = set()
         self.extra = {}              # address -> bytes served besides the game (the tracker's hidden checks)
+        # (event word, bit, quest bit): song checks the ROM marks only by the song (the spoiler log
+        # says which); the event flag the pack looks for is set once the save has that song
+        self.song_events = []
 
     def clear_save(self):
         self.save = bytearray(SAVE_CONTEXT_SIZE)
@@ -424,6 +429,12 @@ class Memory:
         self.found_flags.clear()
 
     def apply_found_flags(self):
+        quest = int.from_bytes(self.save[QUEST_ITEMS:QUEST_ITEMS + 4], 'big')
+        for word, bit, song in self.song_events:
+            if quest >> song & 1:
+                off = EVENT_FLAGS + 2 * word
+                value = int.from_bytes(self.save[off:off + 2], 'big') | (1 << bit)
+                self.save[off:off + 2] = value.to_bytes(2, 'big')
         for scene, word, flag in self.found_flags:
             off = SCENE_FLAGS - SAVE_CONTEXT + scene * SCENE_FLAGS_SIZE + word
             word = int.from_bytes(self.save[off:off + 4], 'big') | (1 << flag)
@@ -692,6 +703,10 @@ class Bridge:
                 memory.extra[sc64_tracker_overrides.VISIBILITY_ADDRESS] = sc64_tracker_overrides.visibility_block(
                     self.rom_path, player or 1, excluded=self.hide_excluded, junk=self.hide_junk, log=self.log,
                     spoiler_file=self.spoiler_path, file_hash=file_hash, barren=self.hide_barren)
+                spoiler = sc64_tracker_overrides.load_spoiler_for(self.rom_path, self.spoiler_path, file_hash,
+                                                                  log=lambda text: None)
+                memory.song_events = sc64_tracker_overrides.song_check_events(spoiler, player or 1) if spoiler else []
+                memory.apply_found_flags()
             except OSError as e:
                 self.log(f'cannot write the PopTracker overrides: {e}')
 
