@@ -11,6 +11,10 @@ import { ErrorDetailsWindowComponent } from '../errorDetailsWindow/errorDetailsW
       </nb-card-header>
       <nb-card-body>
         {{ progressMessage }}
+        <div *ngFor="let result of seedResults" class="seedResult">
+          <div *ngFor="let file of result.files" class="seedFile">{{ file }}</div>
+          <div class="seedHash">{{ result.hash }}</div>
+        </div>
         <p></p>
         {{ currentGenerationIndex }} / {{ totalGenerationCount }}:
         <nb-progress-bar [value]="progressPercentageCurrent" [status]="progressStatus === 0 ? 'primary': progressStatus === 1 ? 'success' : 'danger'" [displayValue]="true"></nb-progress-bar>
@@ -38,6 +42,7 @@ export class ProgressWindowComponent {
 
   progressStatus: number = 0;
   progressMessage: string = "Starting.";
+  seedResults: { hash: string, files: string[] }[] = [];
   progressErrorDetails: string = "";
 
   cancellationInProgress: boolean = false;

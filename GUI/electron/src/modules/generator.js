@@ -51,6 +51,9 @@ function romBuilding(pythonPath, randoPath, settings) {
     var currentGenerationPercentage = 0;
     var nextGenerationPercentage = 0;
 
+    // per seed: the file hash icons and the files it was written to, for the done message
+    var seedResults = [];
+
     var compressionTotalFiles = -1;
     var compressionPercentagePerFileLocal = -1;
     var compressionPercentagePerFileTotal = -1;
@@ -79,6 +82,18 @@ function romBuilding(pythonPath, randoPath, settings) {
 
       if (error == true)
         return;
+
+      for (let line of data.toString().split(/\r?\n/)) {
+        let hashMatch = line.match(/Seed hash: (.+)/);
+        if (hashMatch)
+          seedResults.push({ hash: hashMatch[1].trim(), files: [] });
+        let fileMatch = line.match(/Created (?:compressed ROM|uncompressed ROM|WAD file|patch file archive|patch file) at: (.+)/i);
+        // the uncompressed ROM is only a step towards the compressed one unless it was asked for
+        if (fileMatch && /uncompressed ROM/i.test(line) && !settingsObj["create_uncompressed_rom"])
+          fileMatch = null;
+        if (fileMatch && seedResults.length > 0)
+          seedResults[seedResults.length - 1].files.push(fileMatch[1].trim().split(/[\\/]/).pop());
+      }
 
       if (data.toString().includes("Generating World")) {
         currentGenerationPercentage = nextGenerationPercentage;
@@ -204,7 +219,7 @@ function romBuilding(pythonPath, randoPath, settings) {
         }
       }
 
-      resolve();
+      resolve(seedResults);
       
     }).catch((err) => { //Promise RomGeneration
       console.error('[romBuilding] Rom promise rejected: ' + err);

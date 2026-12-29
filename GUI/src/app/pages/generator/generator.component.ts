@@ -257,6 +257,7 @@ export class GeneratorComponent implements OnInit {
           dialogRef.componentRef.instance.progressPercentageCurrent = 100;
           dialogRef.componentRef.instance.progressPercentageTotal = 100;
           dialogRef.componentRef.instance.progressMessage = "Done. Enjoy.";
+          dialogRef.componentRef.instance.seedResults = Array.isArray(res) ? res : [];
           dialogRef.componentRef.instance.progressErrorDetails = "";
           dialogRef.componentRef.instance.refreshLayout();
         }

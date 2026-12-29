@@ -1284,7 +1284,7 @@ export class GUIGlobal implements OnDestroy {
   generateSeedElectron(progressWindowRef: ProgressWindowComponent, fromPatchFile: boolean = false, useStaticSeed: string = "") { //Electron only
     var self = this;
 
-    return new Promise<void>(function (resolve, reject) {
+    return new Promise<any>(function (resolve, reject) {
 
       let settingsMap = self.createSettingsFileObject(fromPatchFile, false, false, true);
 
@@ -1321,7 +1321,7 @@ export class GUIGlobal implements OnDestroy {
           listenerError.cancel();
 
           let data = event.data;
-          resolve();
+          resolve(Array.isArray(data) ? data : []);
         });
 
         var listenerError = post.once('generateSeedError', function (event) {

@@ -26,7 +26,7 @@ from Rom import Rom
 from Rules import set_rules, set_shop_rules
 from Settings import Settings
 from SettingsList import logic_tricks, advanced_logic_tricks
-from Spoiler import Spoiler
+from Spoiler import Spoiler, HASH_ICONS
 from Utils import default_output_path, is_bundled, run_process, data_path
 from World import World
 from version import __version__
@@ -201,6 +201,7 @@ def make_spoiler(world_settings: list[Settings], worlds: list[World]) -> Spoiler
     ):
         spoiler.find_misc_hint_items()
     spoiler.build_file_hash()
+    logger.info('Seed hash: %s', ', '.join(HASH_ICONS[icon] for icon in spoiler.file_hash))
     spoiler.build_password(any(settings.password_lock for settings in world_settings))
     return spoiler
 
