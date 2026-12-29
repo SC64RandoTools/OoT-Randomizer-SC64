@@ -490,6 +490,24 @@ local function update_age(segment)
 end
 ScriptHost:AddMemoryWatch("SC64 bridge: Link's age", 0x8011A5D4, 0x1E, update_age)
 
+-- Pack bug: with scrubs unshuffled, auto_events.lua marks "@LW Deku Scrub Near Bridge/Stick Upgrade", but
+-- the section is called "Stick upgrade", so buying from that scrub is never marked. Same flag
+-- (inf table byte 0x33, bit 2: save context 0xEF8 + 0x33), right name.
+local function mark_bridge_scrub(segment)
+  local valid = segment:ReadUInt8(0x8011A5EC) == 0x5A and segment:ReadUInt8(0x8011A5ED) == 0x45
+    and segment:ReadUInt8(0x8011A5F1) == 0x5A
+  if not valid then return end
+  local ok, unshuffled = pcall(function() return has("setting_scrub_shuffle_no") end)
+  if ok and not unshuffled then return end
+  if (segment:ReadUInt8(0x8011B4FB) // 4) %% 2 == 0 then return end
+  local location = Tracker:FindObjectForCode("@LW Deku Scrub Near Bridge/Stick upgrade")
+  if location and not location.Owner.ModifiedByUser and location.AvailableChestCount > 0 then
+    location.AvailableChestCount = 0
+    print("SC64 bridge: marked LW Deku Scrub Near Bridge (pack names it differently)")
+  end
+end
+ScriptHost:AddMemoryWatch("SC64 bridge: LW bridge scrub", 0x8011A5D0, 0xF2C, mark_bridge_scrub)
+
 SC64_SECTIONS = {
 %(sections)s
 }
