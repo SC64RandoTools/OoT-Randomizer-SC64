@@ -5,9 +5,12 @@ PopTracker reads: the save context, the start of the randomizer payload (setting
 context) and the bridge's extra blocks (hidden checks). An upload happens when that memory changed,
 and every HEARTBEAT seconds anyway so the page can tell the bridge is still running.
 With a spoiler log for the seed, the uploads also say what is at each check of the pack, so the
-page can show it (for someone guiding the player).
+page can show it (for someone guiding the player). The spoiler log itself goes along only when the
+server asks for it (it answers "need_spoiler" when it has none with this id), for the tracker's
+spoiler navigator.
 Uploads run on their own thread, so a slow server never holds up the bridge.
 """
+import hashlib
 import json
 import threading
 import time
@@ -59,6 +62,9 @@ class LiveMapUploader(core.BridgeExtension):
         self.failing = False
         self.items = None       # {"location/section": [[check, item], ...]} from the spoiler log
         self.items_for = None   # (ROM, spoiler log, seed) the items are for
+        self.spoiler = None     # the spoiler log, and an id for it
+        self.spoiler_id = None
+        self.spoiler_needed = False
 
     def started(self, bridge):
         self.bridge = bridge
@@ -76,6 +82,7 @@ class LiveMapUploader(core.BridgeExtension):
         if items_for != self.items_for:
             self.items_for = items_for
             self.items = None
+            self.spoiler = self.spoiler_id = None
             threading.Thread(target=self._load_items, args=(items_for, memory.payload), daemon=True).start()
         regions = snapshot(memory)
         if regions == self.last and now - self.last_sent < HEARTBEAT:
@@ -86,6 +93,11 @@ class LiveMapUploader(core.BridgeExtension):
             body = {'regions': regions}
             if self.items is not None:
                 body['items'] = self.items
+            if self.spoiler_id:
+                body['spoiler_id'] = self.spoiler_id
+                if self.spoiler_needed:
+                    body['spoiler'] = self.spoiler
+                    self.spoiler_needed = False
             self.pending = json.dumps(body).encode()
             self.cond.notify()
 
@@ -99,9 +111,13 @@ class LiveMapUploader(core.BridgeExtension):
                 if pack else {}
         except Exception as e:  # never break the uploads over this
             self.bridge.log(f'live map: cannot read the items from the spoiler log: {e}')
-            items = {}
+            items, spoiler = {}, None
         if items_for == self.items_for:
             self.items = items
+            if spoiler:
+                text = json.dumps(spoiler, sort_keys=True, separators=(',', ':'))
+                self.spoiler, self.spoiler_id = spoiler, hashlib.sha256(text.encode()).hexdigest()[:16]
+                self.spoiler_needed = True
             self.last = None  # upload them with the next check
             if items:
                 self.bridge.log(f'live map: showing the items of {sum(map(len, items.values()))} checks')
@@ -129,7 +145,14 @@ class LiveMapUploader(core.BridgeExtension):
         })
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                response.read()
+                answer = response.read()
+            try:
+                answer = json.loads(answer)
+            except ValueError:
+                answer = None
+            if isinstance(answer, dict) and answer.get('need_spoiler') and self.spoiler_id:
+                self.spoiler_needed = True
+                self.last = None  # send it with the next check
             if self.failing:
                 self.bridge.log('live map: uploads work again')
             self.failing = False
