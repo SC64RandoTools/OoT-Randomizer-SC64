@@ -131,6 +131,17 @@ def _area_key(name):
     return name.lower().removeprefix('the ').removesuffix(' mq')
 
 
+# what the fork's settings exclude besides the spoiler's list (Settings.reset_distribution does the same)
+DAMPE_CHAIN_LOCATIONS = ['Graveyard Dampe Gravedigging Tour', 'Graveyard Dampe Race Hookshot Chest',
+                         'Graveyard Dampe Race Freestanding PoH']
+
+
+def ice_cavern_locations(spoiler_locations):
+    """The shuffled Ice Cavern locations but Sheik's song. Unshuffled ones (skulltulas without tokensanity,
+    say) are not in the spoiler: excluding them changes nothing, so they stay visible."""
+    return [name for name in spoiler_locations if name.startswith('Ice Cavern ')]
+
+
 def location_area(name):
     """The area a location is in, from the randomizer's LocationList (as barren regions name them)."""
     try:
@@ -151,7 +162,13 @@ def checks_to_hide(spoiler, player=1, excluded=True, junk=False, barren=False):
         settings = settings[f'World {player}']
     hide, keep = [], []
     if excluded:
-        for name in settings.get('disabled_locations') or []:
+        # the spoiler lists the exclusions chosen by hand; settings of this fork exclude more
+        disabled = list(settings.get('disabled_locations') or [])
+        if settings.get('exclude_dampe_chain'):
+            disabled += DAMPE_CHAIN_LOCATIONS
+        if settings.get('ice_cavern_song_at_entrance') and settings.get('shuffle_song_items') in ('vanilla', 'song'):
+            disabled = [name for name in disabled if name != 'Sheik in Ice Cavern'] + ice_cavern_locations(locations)
+        for name in dict.fromkeys(disabled):
             if _item(locations.get(name)) in SONGS:
                 keep.append(name)
             else:
