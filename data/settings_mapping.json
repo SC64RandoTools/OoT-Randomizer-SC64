@@ -373,6 +373,8 @@
             "no_guard_stealth",
             "no_epona_race",
             "skip_some_minigame_phases",
+            "exclude_dampe_chain",
+            "ice_cavern_song_at_start",
             "complete_mask_quest",
             "useful_cutscenes",
             "fast_chests",

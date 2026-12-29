@@ -1114,6 +1114,14 @@ def get_pool_core(world: World) -> tuple[list[str], dict[str, Item]]:
         world.randomized_starting_items[selected_item] = world.randomized_starting_items.get(selected_item, 0) + 1
         pool.remove(selected_item)
         pool.extend(get_junk_item())
+    if world.settings.ice_cavern_song_at_start:
+        # the song Sheik in Ice Cavern (excluded by this setting) would have taught, given at the start
+        songs = [item for item in pool if ItemInfo.items[item].type == 'Song']
+        if songs:
+            song = random.choice(songs)
+            world.randomized_starting_items[song] = world.randomized_starting_items.get(song, 0) + 1
+            pool.remove(song)
+            pool.extend(get_junk_item())
     for item, count in world.randomized_starting_items.items():
         if item in REWARD_COLORS and count > 0:
             world.hinted_dungeon_reward_locations[item] = None

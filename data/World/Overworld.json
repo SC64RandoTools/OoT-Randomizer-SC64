@@ -1935,7 +1935,7 @@
         "locations": {
             "Kak Windmill Freestanding PoH": "
                 can_use(Boomerang) or
-                (logic_windmill_poh and is_adult) or 'Dampes Windmill Access'",
+                (logic_windmill_poh and is_adult) or ('Dampes Windmill Access' and not exclude_dampe_chain)",
             "Song from Windmill": "is_adult and Ocarina"
         },
         "exits": {

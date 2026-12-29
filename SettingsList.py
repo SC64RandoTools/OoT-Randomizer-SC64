@@ -4041,6 +4041,34 @@ class SettingInfos:
         shared         = True,
     )
 
+    exclude_dampe_chain = Checkbutton(
+        gui_text       = 'Exclude Dampe Chain',
+        gui_tooltip    = '''\
+            Takes Dampe's Grave out of logic as a way into the
+            windmill, and excludes the checks that need Dampe:
+            the gravedigging tour and both race rewards.
+
+            The windmill heart piece then needs the Boomerang
+            (or the windmill trick, if allowed). Excluding the race
+            rewards alone keeps the way through the grave in logic.
+        ''',
+        shared         = True,
+    )
+
+    ice_cavern_song_at_start = Checkbutton(
+        gui_text       = 'Ice Cavern Song at Start',
+        gui_tooltip    = '''\
+            Excludes Sheik in Ice Cavern and gives a random song
+            from the item pool at the start instead: it can be
+            played once you have an Ocarina.
+
+            With songs shuffled among song locations, excluding
+            Sheik in Ice Cavern alone does not work: every song
+            location keeps a song.
+        ''',
+        shared         = True,
+    )
+
     complete_mask_quest = Checkbutton(
         gui_text       = 'Complete Mask Quest',
         gui_tooltip    = '''\

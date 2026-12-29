@@ -26,6 +26,13 @@ LEGACY_STARTING_ITEM_SETTINGS: dict[str, dict[str, StartingItems.Entry]] = {
 }
 
 
+# checks that need Dampe (Exclude Dampe Chain)
+DAMPE_CHAIN_LOCATIONS = [
+    'Graveyard Dampe Gravedigging Tour',
+    'Graveyard Dampe Race Hookshot Chest',
+    'Graveyard Dampe Race Freestanding PoH',
+]
+
 class ArgumentDefaultsHelpFormatter(argparse.RawTextHelpFormatter):
 
     def _get_help_string(self, action) -> Optional[str]:
@@ -297,6 +304,16 @@ class Settings(SettingInfos):
 
     def reset_distribution(self) -> None:
         self.distribution.reset()
+
+        # locations that settings exclude besides the ones chosen by hand
+        implied = []
+        if self.exclude_dampe_chain:
+            implied += DAMPE_CHAIN_LOCATIONS
+        if self.ice_cavern_song_at_start:
+            implied.append('Sheik in Ice Cavern')
+        missing = [location for location in implied if location not in self.disabled_locations]
+        if missing:
+            self.disabled_locations = list(self.disabled_locations) + missing
 
         for location in self.disabled_locations:
             self.distribution.add_location(location, '#Junk')
