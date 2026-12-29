@@ -4055,16 +4055,16 @@ class SettingInfos:
         shared         = True,
     )
 
-    ice_cavern_song_at_start = Checkbutton(
-        gui_text       = 'Ice Cavern Song at Start',
+    ice_cavern_song_at_entrance = Checkbutton(
+        gui_text       = 'Ice Cavern Song at Entrance',
         gui_tooltip    = '''\
-            The song Sheik teaches in the Ice Cavern is given at
-            the start as well: it can be played once you have an
-            Ocarina, and the Ice Cavern never has to be visited
-            for it. No song is in the game twice.
+            The song Sheik teaches in the Ice Cavern is given as
+            soon as you enter the Ice Cavern, with the usual text
+            box. Logic only needs the way to the entrance, not the
+            dungeon.
 
-            Excluding Sheik in Ice Cavern alone does not do this:
-            with songs on song locations, it still holds a song.
+            Only with songs on their vanilla or song locations:
+            otherwise Sheik in Ice Cavern can hold other items.
         ''',
         shared         = True,
     )

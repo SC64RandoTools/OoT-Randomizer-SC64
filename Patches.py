@@ -45,6 +45,14 @@ else:
 OverrideEntry: TypeAlias = "tuple[int, int, int, int, int, int]"
 
 
+# quest item bits of the songs (save context quest_items, 0xA4)
+SONG_QUEST_BITS: dict[str, int] = {
+    'Minuet of Forest': 6, 'Bolero of Fire': 7, 'Serenade of Water': 8, 'Requiem of Spirit': 9,
+    'Nocturne of Shadow': 10, 'Prelude of Light': 11, 'Zeldas Lullaby': 12, 'Eponas Song': 13,
+    'Sarias Song': 14, 'Suns Song': 15, 'Song of Time': 16, 'Song of Storms': 17,
+}
+
+
 def patch_rom(spoiler: Spoiler, world: World, rom: Rom) -> Rom:
     with open(data_path('generated/rom_patch.txt'), 'r') as stream:
         for line in stream:
@@ -1095,6 +1103,14 @@ def patch_rom(spoiler: Spoiler, world: World, rom: Rom) -> Rom:
             and world.get_location('Ice Cavern MQ Iron Boots Chest' if world.dungeon_mq['Ice Cavern'] else 'Ice Cavern Iron Boots Chest').item.name == 'Triforce Piece'
         ): # use normal Triforce Hunt behavior for multiworld Ice% or plando shenanigans
             rom.write_byte(rom.sym('ICE_PERCENT'), 1)
+
+    # Ice Cavern Song at Entrance (SC64 fork): the ROM gives the song at Sheik in Ice Cavern on entering
+    if world.ice_cavern_song_at_entrance:
+        ice_cavern_song = world.get_location('Sheik in Ice Cavern').item
+        quest_bit = SONG_QUEST_BITS.get(ice_cavern_song.name) if ice_cavern_song.world.id == world.id else None
+        if quest_bit is None:
+            raise Exception(f'Ice Cavern Song at Entrance: Sheik in Ice Cavern holds {ice_cavern_song.name}, not a song of this world')
+        rom.write_byte(rom.sym('ICE_CAVERN_SONG_QUEST_BIT'), quest_bit)
 
     # Set up Ganon's Boss Key conditions.
     symbol = rom.sym('GANON_BOSS_KEY_CONDITION')

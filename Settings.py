@@ -312,9 +312,6 @@ class Settings(SettingInfos):
         missing = [location for location in implied if location not in self.disabled_locations]
         if missing:
             self.disabled_locations = list(self.disabled_locations) + missing
-        if self.ice_cavern_song_at_start and 'Sheik in Ice Cavern' in self.disabled_locations:
-            # the setting fills it with the starting song; an exclusion would fill it with junk
-            self.disabled_locations = [location for location in self.disabled_locations if location != 'Sheik in Ice Cavern']
 
         for location in self.disabled_locations:
             self.distribution.add_location(location, '#Junk')

@@ -1114,18 +1114,6 @@ def get_pool_core(world: World) -> tuple[list[str], dict[str, Item]]:
         world.randomized_starting_items[selected_item] = world.randomized_starting_items.get(selected_item, 0) + 1
         pool.remove(selected_item)
         pool.extend(get_junk_item())
-    if world.settings.ice_cavern_song_at_start:
-        # Sheik in Ice Cavern teaches a random song, and that song is also given at the start, so the
-        # Ice Cavern never needs to be visited for it. The song stays at the location (song locations
-        # must hold a song when songs are shuffled among them), so no song is in the pool twice.
-        location = world.get_location('Sheik in Ice Cavern')
-        songs = [item for item in pool if ItemInfo.items[item].type == 'Song']
-        if songs and location.item is None:
-            song = random.choice(songs)
-            world.randomized_starting_items[song] = world.randomized_starting_items.get(song, 0) + 1
-            pool.remove(song)
-            world.push_item(location, ItemFactory(song, world))
-            location.locked = True
     for item, count in world.randomized_starting_items.items():
         if item in REWARD_COLORS and count > 0:
             world.hinted_dungeon_reward_locations[item] = None

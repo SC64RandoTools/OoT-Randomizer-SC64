@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 class World:
     def __init__(self, world_id: int, settings: Settings, resolve_randomized_settings: bool = True) -> None:
         self.id: int = world_id
+        # Ice Cavern Song at Entrance only works while Sheik in Ice Cavern holds one of this world's songs
+        self.ice_cavern_song_at_entrance: bool = (settings.ice_cavern_song_at_entrance
+                                                  and settings.shuffle_song_items in ('vanilla', 'song'))
         self.dungeons: list[Dungeon] = []
         self.regions: list[Region] = []
         self.itempool: list[Item] = []
@@ -645,6 +648,15 @@ class World:
 
     def load_regions_from_json(self, file_path: str) -> list[tuple[Entrance, str]]:
         region_json = read_logic_file(file_path)
+        if self.ice_cavern_song_at_entrance and any(
+                'Sheik in Ice Cavern' in region.get('locations', {}) for region in region_json):
+            # Ice Cavern Song at Entrance: the ROM gives the song on entering, so only the entrance counts
+            region_json = copy.deepcopy(region_json)
+            for region in region_json:
+                region.get('locations', {}).pop('Sheik in Ice Cavern', None)
+            for region in region_json:
+                if region['region_name'] == 'Ice Cavern Beginning':
+                    region.setdefault('locations', {})['Sheik in Ice Cavern'] = 'True'
         savewarps_to_connect = []
 
         for region in region_json:
