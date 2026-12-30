@@ -61,6 +61,8 @@ SONG_QUEST_BITS = {
 # check is done, and the pack looks for the vanilla event flag (event word, bit) instead.
 SONG_CHECK_EVENTS = {
     'Song from Royal Familys Tomb': (0x5, 0xA),
+    # Ice Cavern Song at Entrance: the ROM gives the song at the entrance, so Sheik never sets the flag
+    'Sheik in Ice Cavern': (0x5, 0x2),
 }
 # The file select icons, by index (Spoiler.HASH_ICONS): the spoiler log names them, the ROM numbers them.
 HASH_ICONS = [
